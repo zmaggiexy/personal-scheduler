@@ -10,6 +10,20 @@ type TimelineItem = {
   end_time: string;
   location?: string;
   energy_cost?: number;
+  score?: number;
+  score_breakdown?: {
+    importance?: number;
+    urgency?: number;
+    difficulty?: number;
+    priority?: number;
+    due_soon?: number;
+    overdue_bonus?: number;
+    fits_slot?: number;
+    size_penalty?: number;
+    split_bonus?: number;
+    total?: number;
+  };
+  date_status?: "overdue" | "due_today" | "upcoming";
 };
 
 type TaskItem = {
@@ -22,6 +36,9 @@ type TaskItem = {
   status: string;
   splittable?: boolean;
   min_block_min?: number;
+  importance?: number;
+  urgency?: number;
+  difficulty?: number;
 };
 
 type FixedEventItem = {
@@ -40,6 +57,7 @@ type UnscheduledTask = {
   remaining_duration_min?: number;
   priority: number;
   deadline: string;
+  date_status?: "overdue" | "due_today" | "upcoming";
 };
 
 type ScheduleResponse = {
@@ -150,6 +168,18 @@ const inputStyle: React.CSSProperties = {
   background: "#fff",
 };
 
+const fieldGroupStyle: React.CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: "6px",
+};
+
+const fieldLabelStyle: React.CSSProperties = {
+  fontSize: "13px",
+  fontWeight: 600,
+  color: "#6b7280",
+};
+
 export default function Home() {
   const [schedule, setSchedule] = useState<ScheduleResponse | null>(null);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
@@ -163,6 +193,10 @@ export default function Home() {
   const [priority, setPriority] = useState(3);
   const [splittable, setSplittable] = useState(false);
   const [editingTaskId, setEditingTaskId] = useState<string | null>(null);
+  const [importance, setImportance] = useState(3);
+  const [urgency, setUrgency] = useState(3);
+  const [difficulty, setDifficulty] = useState(3);
+  const [status, setStatus] = useState("unscheduled");
 
   const [eventTitle, setEventTitle] = useState("");
   const [eventType, setEventType] = useState("class");
@@ -171,15 +205,18 @@ export default function Home() {
   const [eventLocation, setEventLocation] = useState("");
   const [editingFixedEventId, setEditingFixedEventId] = useState<string | null>(null);
 
+  const now = new Date();
+  const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
+  const [selectedDate, setSelectedDate] = useState(todayStr);
+
   async function loadData() {
     setLoading(true);
 
     const [scheduleRes, tasksRes, fixedEventsRes] = await Promise.all([
-      fetch("http://127.0.0.1:8000/schedule"),
+      fetch(`http://127.0.0.1:8000/schedule?mode=score&date=${selectedDate}`),
       fetch("http://127.0.0.1:8000/tasks"),
       fetch("http://127.0.0.1:8000/fixed-events"),
     ]);
-
     const scheduleData = await scheduleRes.json();
     const tasksData = await tasksRes.json();
     const fixedEventsData = await fixedEventsRes.json();
@@ -192,7 +229,7 @@ export default function Home() {
 
   useEffect(() => {
     loadData();
-  }, []);
+  }, [selectedDate]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -205,6 +242,10 @@ export default function Home() {
       priority,
       splittable,
       min_block_min: 30,
+      importance,
+      urgency,
+      difficulty,
+      status,
     };
 
     if (editingTaskId) {
@@ -231,7 +272,11 @@ export default function Home() {
     setDeadline("2026-03-15T21:00");
     setPriority(3);
     setSplittable(false);
+    setImportance(3);
+    setUrgency(3);
+    setDifficulty(3);
     setEditingTaskId(null);
+    setStatus("unscheduled");
 
     await loadData();
   }
@@ -283,6 +328,48 @@ export default function Home() {
     await loadData();
   }
 
+  async function toggleTaskStatus(task: TaskItem) {
+    console.log("toggleTaskStatus task =", task);
+
+    const nextStatus = task.status === "completed" ? "unscheduled" : "completed";
+
+    const payload = {
+      title: task.title,
+      estimated_duration_min: task.estimated_duration_min,
+      energy_cost: task.energy_cost,
+      deadline: task.deadline,
+      priority: task.priority,
+      splittable: task.splittable ?? false,
+      min_block_min: task.min_block_min ?? 30,
+      importance: task.importance ?? 3,
+      urgency: task.urgency ?? 3,
+      difficulty: task.difficulty ?? 3,
+      status: nextStatus,
+    };
+
+    try {
+      const res = await fetch(`http://127.0.0.1:8000/tasks/${task.id}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+      });
+
+      const text = await res.text();
+      console.log("toggleTaskStatus response status =", res.status);
+      console.log("toggleTaskStatus response body =", text);
+
+      if (!res.ok) {
+        throw new Error(`Failed to update task: ${res.status} ${text}`);
+      }
+
+      await loadData();
+    } catch (error) {
+      console.error("toggleTaskStatus failed:", error);
+    }
+  }
+
   async function handleDeleteFixedEvent(eventId: string) {
     await fetch(`http://127.0.0.1:8000/fixed-events/${eventId}`, {
       method: "DELETE",
@@ -299,6 +386,10 @@ export default function Home() {
     setDeadline(task.deadline.slice(0, 16));
     setPriority(task.priority);
     setSplittable(!!task.splittable);
+    setImportance(task.importance ?? 3);
+    setUrgency(task.urgency ?? 3);
+    setDifficulty(task.difficulty ?? 3);
+    setStatus(task.status);
   }
 
   function handleEditFixedEvent(event: FixedEventItem) {
@@ -327,6 +418,17 @@ export default function Home() {
         <p style={{ marginTop: "8px", color: "#6b7280", fontSize: "15px" }}>
           Manage tasks, fixed events, and your generated timeline in one place.
         </p>
+        <div style={{ marginTop: "16px", display: "flex", gap: "12px", alignItems: "center" }}>
+          <label style={{ fontSize: "14px", fontWeight: 600, color: "#374151" }}>
+            Schedule Date:
+          </label>
+          <input
+            type="date"
+            value={selectedDate}
+            onChange={(e) => setSelectedDate(e.target.value)}
+            style={inputStyle}
+          />
+        </div>
       </div>
 
       <section style={sectionStyle}>
@@ -334,85 +436,189 @@ export default function Home() {
 
         <form
           onSubmit={handleSubmit}
-          style={{ display: "grid", gap: "12px", marginTop: "16px" }}
+          style={{
+            display: "grid",
+            gap: "16px",
+            marginTop: "16px",
+          }}
         >
-          <input
-            placeholder="Task title"
-            value={title}
-            onChange={(e) => setTitle(e.target.value)}
-            required
-            style={inputStyle}
-          />
-
-          <input
-            type="number"
-            placeholder="Duration"
-            value={duration}
-            onChange={(e) => setDuration(Number(e.target.value))}
-            required
-            style={inputStyle}
-          />
-
-          <input
-            type="number"
-            min={1}
-            max={5}
-            placeholder="Energy"
-            value={energy}
-            onChange={(e) => setEnergy(Number(e.target.value))}
-            required
-            style={inputStyle}
-          />
-
-          <input
-            type="datetime-local"
-            value={deadline}
-            onChange={(e) => setDeadline(e.target.value)}
-            required
-            style={inputStyle}
-          />
-
-          <input
-            type="number"
-            min={1}
-            max={5}
-            placeholder="Priority"
-            value={priority}
-            onChange={(e) => setPriority(Number(e.target.value))}
-            required
-            style={inputStyle}
-          />
-
-          <label>
+          <div style={fieldGroupStyle}>
+            <div style={fieldLabelStyle}>Task Title</div>
             <input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              required
+              style={inputStyle}
+            />
+          </div>
+
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(220px, 1fr))",
+              gap: "12px",
+            }}
+          >
+            <div style={fieldGroupStyle}>
+              <div style={fieldLabelStyle}>Duration (minutes)</div>
+              <input
+                type="number"
+                min={1}
+                value={duration}
+                onChange={(e) => setDuration(Number(e.target.value))}
+                required
+                style={inputStyle}
+              />
+            </div>
+
+            <div style={fieldGroupStyle}>
+              <div style={fieldLabelStyle}>Energy Cost (1-5)</div>
+              <input
+                type="number"
+                min={1}
+                max={5}
+                value={energy}
+                onChange={(e) => setEnergy(Number(e.target.value))}
+                required
+                style={inputStyle}
+              />
+            </div>
+          </div>
+
+          <div style={fieldGroupStyle}>
+            <div style={fieldLabelStyle}>Deadline</div>
+            <input
+              type="datetime-local"
+              value={deadline}
+              onChange={(e) => setDeadline(e.target.value)}
+              required
+              style={inputStyle}
+            />
+          </div>
+
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+              gap: "12px",
+            }}
+          >
+            <div style={fieldGroupStyle}>
+              <div style={fieldLabelStyle}>Priority (1-5)</div>
+              <input
+                type="number"
+                min={1}
+                max={5}
+                value={priority}
+                onChange={(e) => setPriority(Number(e.target.value))}
+                required
+                style={inputStyle}
+              />
+            </div>
+
+            <div style={fieldGroupStyle}>
+              <div style={fieldLabelStyle}>Importance (1-5)</div>
+              <input
+                type="number"
+                min={1}
+                max={5}
+                value={importance}
+                onChange={(e) => setImportance(Number(e.target.value))}
+                required
+                style={inputStyle}
+              />
+            </div>
+
+            <div style={fieldGroupStyle}>
+              <div style={fieldLabelStyle}>Urgency (1-5)</div>
+              <input
+                type="number"
+                min={1}
+                max={5}
+                value={urgency}
+                onChange={(e) => setUrgency(Number(e.target.value))}
+                required
+                style={inputStyle}
+              />
+            </div>
+
+            <div style={fieldGroupStyle}>
+              <div style={fieldLabelStyle}>Difficulty (1-5)</div>
+              <input
+                type="number"
+                min={1}
+                max={5}
+                value={difficulty}
+                onChange={(e) => setDifficulty(Number(e.target.value))}
+                required
+                style={inputStyle}
+              />
+            </div>
+          </div>
+
+          <div
+            style={{
+              display: "flex",
+              alignItems: "center",
+              gap: "10px",
+              padding: "10px 12px",
+              border: "1px solid #e5e7eb",
+              borderRadius: "10px",
+              background: "#fafafa",
+            }}
+          >
+            <input
+              id="splittable"
               type="checkbox"
               checked={splittable}
               onChange={(e) => setSplittable(e.target.checked)}
-            />{" "}
-            Splittable
-          </label>
-
-          <button type="submit" style={primaryButtonStyle}>
-            {editingTaskId ? "Update Task" : "Add Task"}
-          </button>
+            />
+            <label htmlFor="splittable" style={{ fontSize: "14px", color: "#374151" }}>
+              Splittable task
+            </label>
+          </div>
 
           {editingTaskId && (
-            <button
-              type="button"
-              onClick={() => {
-                setEditingTaskId(null);
-                setTitle("");
-                setDuration(60);
-                setEnergy(3);
-                setDeadline("2026-03-15T21:00");
-                setPriority(3);
-                setSplittable(false);
-              }}
-              style={secondaryButtonStyle}
-            >
-              Cancel Edit
-            </button>
+            <div style={fieldGroupStyle}>
+              <div style={fieldLabelStyle}>Task Status</div>
+              <select
+                value={status}
+                onChange={(e) => setStatus(e.target.value)}
+                style={inputStyle}
+              >
+                <option value="unscheduled">unscheduled</option>
+                <option value="completed">completed</option>
+              </select>
+            </div>
           )}
+
+          <div style={{ display: "flex", gap: "10px", flexWrap: "wrap" }}>
+            <button type="submit" style={primaryButtonStyle}>
+              {editingTaskId ? "Update Task" : "Add Task"}
+            </button>
+
+            {editingTaskId && (
+              <button
+                type="button"
+                onClick={() => {
+                  setEditingTaskId(null);
+                  setTitle("");
+                  setDuration(60);
+                  setEnergy(3);
+                  setDeadline("2026-03-15T21:00");
+                  setPriority(3);
+                  setSplittable(false);
+                  setImportance(3);
+                  setUrgency(3);
+                  setDifficulty(3);
+                  setStatus("unscheduled");
+                }}
+                style={secondaryButtonStyle}
+              >
+                Cancel Edit
+              </button>
+            )}
+          </div>
         </form>
       </section>
 
@@ -480,6 +686,7 @@ export default function Home() {
                 setEventStart("2026-03-15T14:00");
                 setEventEnd("2026-03-15T15:00");
                 setEventLocation("");
+                setStatus("unscheduled");
               }}
               style={secondaryButtonStyle}
             >
@@ -521,6 +728,18 @@ export default function Home() {
                 </div>
 
                 <div style={{ marginTop: "4px", fontSize: "14px" }}>
+                  Importance: {task.importance ?? 3}
+                </div>
+
+                <div style={{ marginTop: "4px", fontSize: "14px" }}>
+                  Urgency: {task.urgency ?? 3}
+                </div>
+
+                <div style={{ marginTop: "4px", fontSize: "14px" }}>
+                  Difficulty: {task.difficulty ?? 3}
+                </div>
+
+                <div style={{ marginTop: "4px", fontSize: "14px" }}>
                   Deadline: {task.deadline}
                 </div>
 
@@ -537,6 +756,14 @@ export default function Home() {
                   style={{ ...secondaryButtonStyle, marginTop: "12px", marginRight: "8px" }}
                 >
                   Edit Task
+                </button>
+
+                <button
+                  onClick={() => toggleTaskStatus(task)}
+                  style={{
+                    ...secondaryButtonStyle, marginTop: "12px", marginRight: "8px" }}
+                >
+                  {task.status === "completed" ? "Mark Uncompleted" : "Mark Completed"}
                 </button>
 
                 <button
@@ -602,7 +829,7 @@ export default function Home() {
       </section>
 
       <section style={{ marginBottom: "32px" }}>
-        <h2>Timeline</h2>
+        <h2>Timeline ({selectedDate})</h2>
 
         {loading ? (
           <p>Loading...</p>
@@ -626,6 +853,11 @@ export default function Home() {
 
                 <div style={{ marginTop: "8px", fontSize: "14px" }}>
                   Type: {item.type}
+                  {item.date_status && (
+                    <div style={{ marginTop: "4px", fontSize: "14px" }}>
+                      Date Status: {item.date_status}
+                    </div>
+                  )}
                 </div>
 
                 {item.location && (
@@ -639,6 +871,17 @@ export default function Home() {
                     Energy: {item.energy_cost}
                   </div>
                 )}
+
+                {item.score !== undefined && (
+                  <div style={{ marginTop: "4px", fontSize: "14px" }}>
+                    Score: {item.score}
+                    {item.score_breakdown?.overdue_bonus !== undefined && (
+                      <div style={{ marginTop: "4px", fontSize: "14px", color: "#4b5563" }}>
+                        Overdue Bonus: {item.score_breakdown?.overdue_bonus}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             ))}
           </div>
@@ -646,7 +889,7 @@ export default function Home() {
       </section>
 
       <section>
-        <h2>Unscheduled Tasks</h2>
+        <h2>Unscheduled Tasks ({selectedDate})</h2>
 
         {loading ? (
           <p>Loading...</p>
@@ -670,6 +913,9 @@ export default function Home() {
                 </div>
                 <div style={{ marginTop: "4px", fontSize: "14px" }}>
                   Deadline: {task.deadline}
+                </div>
+                <div style={{ marginTop: "4px", fontSize: "14px" }}>
+                  Date Status: {task.date_status ?? "upcoming"}
                 </div>
                 <div style={{ marginTop: "4px", fontSize: "14px" }}>
                   Remaining Minutes:{" "}

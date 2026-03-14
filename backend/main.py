@@ -18,11 +18,17 @@ from app.data.tasks import (
     update_task_data,
 )
 
-from app.services.scheduler import generate_schedule, get_free_slots
+from app.services.scheduler import (
+    generate_schedule,
+    generate_score_based_schedule,
+    get_free_slots,
+)
 
 from app.init_db import init_db
 
 from app.db import SessionLocal
+
+DEFAULT_SCHEDULE_DATE = "2026-03-15"
 
 app = FastAPI()
 
@@ -44,6 +50,23 @@ class TaskCreate(BaseModel):
     priority: int
     splittable: bool = False
     min_block_min: int = 30
+    importance: int = 3
+    urgency: int = 3
+    difficulty: int = 3
+
+
+class TaskUpdate(BaseModel):
+    title: str
+    estimated_duration_min: int
+    energy_cost: int
+    deadline: str
+    priority: int
+    splittable: bool = False
+    min_block_min: int = 30
+    importance: int = 3
+    urgency: int = 3
+    difficulty: int = 3
+    status: str = "unscheduled"
 
 
 class FixedEventCreate(BaseModel):
@@ -85,6 +108,9 @@ def create_task(task: TaskCreate):
         "status": "unscheduled",
         "splittable": task.splittable,
         "min_block_min": task.min_block_min,
+        "importance": task.importance,
+        "urgency": task.urgency,
+        "difficulty": task.difficulty,
     }
 
     db = SessionLocal()
@@ -105,7 +131,7 @@ def delete_task(task_id: str):
         db.close()
 
 @app.put("/tasks/{task_id}")
-def update_task(task_id: str, task: TaskCreate):
+def update_task(task_id: str, task: TaskUpdate):
     updated_task = {
         "title": task.title,
         "estimated_duration_min": task.estimated_duration_min,
@@ -114,6 +140,10 @@ def update_task(task_id: str, task: TaskCreate):
         "priority": task.priority,
         "splittable": task.splittable,
         "min_block_min": task.min_block_min,
+        "importance": task.importance,
+        "urgency": task.urgency,
+        "difficulty": task.difficulty,
+        "status": task.status,
     }
 
     db = SessionLocal()
@@ -183,18 +213,24 @@ def update_fixed_event(event_id: str, event: FixedEventCreate):
         db.close()
 
 @app.get("/free-slots")
-def free_slots():
+def free_slots(date: str = DEFAULT_SCHEDULE_DATE):
     db = SessionLocal()
     try:
-        return get_free_slots(get_fixed_events_data(db))
+        return get_free_slots(get_fixed_events_data(db), date)
     finally:
         db.close()
 
 
 @app.get("/schedule")
-def schedule():
+def schedule(mode: str = "rule", date: str = DEFAULT_SCHEDULE_DATE):
     db = SessionLocal()
     try:
-        return generate_schedule(get_tasks_data(db), get_fixed_events_data(db))
+        tasks = get_tasks_data(db)
+        fixed_events = get_fixed_events_data(db)
+
+        if mode == "score":
+            return generate_score_based_schedule(tasks, fixed_events, date)
+
+        return generate_schedule(tasks, fixed_events, date)
     finally:
         db.close()
