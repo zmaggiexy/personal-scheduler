@@ -56,6 +56,100 @@ function formatTime(dt: string) {
   });
 }
 
+const pageStyle: React.CSSProperties = {
+  minHeight: "100vh",
+  background: "#f6f7fb",
+  padding: "32px 20px",
+  fontFamily: "Arial, sans-serif",
+};
+
+const containerStyle: React.CSSProperties = {
+  maxWidth: "960px",
+  margin: "0 auto",
+};
+
+const sectionStyle: React.CSSProperties = {
+  marginBottom: "24px",
+  padding: "20px",
+  border: "1px solid #e5e7eb",
+  borderRadius: "16px",
+  background: "#ffffff",
+  boxShadow: "0 6px 18px rgba(0, 0, 0, 0.04)",
+};
+
+const cardStyle: React.CSSProperties = {
+  border: "1px solid #e5e7eb",
+  borderRadius: "14px",
+  padding: "16px",
+  background: "#ffffff",
+  boxShadow: "0 4px 12px rgba(0, 0, 0, 0.03)",
+};
+
+const taskCardStyle: React.CSSProperties = {
+  ...cardStyle,
+  background: "#fcfcfd",
+};
+
+const fixedCardStyle: React.CSSProperties = {
+  ...cardStyle,
+  background: "#f5f7ff",
+};
+
+const timelineTaskCardStyle: React.CSSProperties = {
+  ...cardStyle,
+  background: "#f3fff6",
+  border: "1px solid #cfe9d6",
+};
+
+const timelineFixedCardStyle: React.CSSProperties = {
+  ...cardStyle,
+  background: "#f3f6ff",
+  border: "1px solid #d6def7",
+};
+
+const unscheduledCardStyle: React.CSSProperties = {
+  ...cardStyle,
+  background: "#fff7f7",
+  border: "1px solid #f2caca",
+};
+
+const primaryButtonStyle: React.CSSProperties = {
+  padding: "10px 14px",
+  border: "none",
+  borderRadius: "10px",
+  background: "#2563eb",
+  color: "white",
+  fontWeight: 600,
+  cursor: "pointer",
+};
+
+const secondaryButtonStyle: React.CSSProperties = {
+  padding: "10px 14px",
+  border: "1px solid #cbd5e1",
+  borderRadius: "10px",
+  background: "#f8fafc",
+  color: "#111827",
+  fontWeight: 600,
+  cursor: "pointer",
+};
+
+const dangerButtonStyle: React.CSSProperties = {
+  padding: "10px 14px",
+  border: "1px solid #efb3b3",
+  borderRadius: "10px",
+  background: "#fff1f1",
+  color: "#991b1b",
+  fontWeight: 600,
+  cursor: "pointer",
+};
+
+const inputStyle: React.CSSProperties = {
+  padding: "10px 12px",
+  border: "1px solid #d1d5db",
+  borderRadius: "10px",
+  background: "#fff",
+};
+
 export default function Home() {
   const [schedule, setSchedule] = useState<ScheduleResponse | null>(null);
   const [tasks, setTasks] = useState<TaskItem[]>([]);
@@ -217,24 +311,25 @@ export default function Home() {
   }
 
   return (
-    <main
-      style={{
-        padding: "24px",
-        fontFamily: "Arial, sans-serif",
-        maxWidth: "900px",
-        margin: "0 auto",
-      }}
-    >
-      <h1 style={{ marginBottom: "24px" }}>Personal Scheduler</h1>
+    <main style={pageStyle}>
+      <div style={containerStyle}>
+      <div style={{ marginBottom: "28px" }}>
+        <h1
+          style={{
+            margin: 0,
+            fontSize: "32px",
+            fontWeight: 700,
+            color: "#111827",
+          }}
+        >
+          Personal Scheduler
+        </h1>
+        <p style={{ marginTop: "8px", color: "#6b7280", fontSize: "15px" }}>
+          Manage tasks, fixed events, and your generated timeline in one place.
+        </p>
+      </div>
 
-      <section
-        style={{
-          marginBottom: "32px",
-          padding: "16px",
-          border: "1px solid #ddd",
-          borderRadius: "8px",
-        }}
-      >
+      <section style={sectionStyle}>
         <h2>{editingTaskId ? "Edit Task" : "Add Task"}</h2>
 
         <form
@@ -246,7 +341,7 @@ export default function Home() {
             value={title}
             onChange={(e) => setTitle(e.target.value)}
             required
-            style={{ padding: "10px" }}
+            style={inputStyle}
           />
 
           <input
@@ -255,7 +350,7 @@ export default function Home() {
             value={duration}
             onChange={(e) => setDuration(Number(e.target.value))}
             required
-            style={{ padding: "10px" }}
+            style={inputStyle}
           />
 
           <input
@@ -266,7 +361,7 @@ export default function Home() {
             value={energy}
             onChange={(e) => setEnergy(Number(e.target.value))}
             required
-            style={{ padding: "10px" }}
+            style={inputStyle}
           />
 
           <input
@@ -274,7 +369,7 @@ export default function Home() {
             value={deadline}
             onChange={(e) => setDeadline(e.target.value)}
             required
-            style={{ padding: "10px" }}
+            style={inputStyle}
           />
 
           <input
@@ -285,7 +380,7 @@ export default function Home() {
             value={priority}
             onChange={(e) => setPriority(Number(e.target.value))}
             required
-            style={{ padding: "10px" }}
+            style={inputStyle}
           />
 
           <label>
@@ -297,7 +392,7 @@ export default function Home() {
             Splittable
           </label>
 
-          <button type="submit" style={{ padding: "10px 16px" }}>
+          <button type="submit" style={primaryButtonStyle}>
             {editingTaskId ? "Update Task" : "Add Task"}
           </button>
 
@@ -313,7 +408,7 @@ export default function Home() {
                 setPriority(3);
                 setSplittable(false);
               }}
-              style={{ padding: "10px 16px" }}
+              style={secondaryButtonStyle}
             >
               Cancel Edit
             </button>
@@ -321,14 +416,7 @@ export default function Home() {
         </form>
       </section>
 
-      <section
-        style={{
-          marginBottom: "32px",
-          padding: "16px",
-          border: "1px solid #ddd",
-          borderRadius: "8px",
-        }}
-      >
+      <section style={sectionStyle}>
         <h2>{editingFixedEventId ? "Edit Fixed Event" : "Add Fixed Event"}</h2>
 
         <form
@@ -340,13 +428,13 @@ export default function Home() {
             value={eventTitle}
             onChange={(e) => setEventTitle(e.target.value)}
             required
-            style={{ padding: "10px" }}
+            style={inputStyle}
           />
 
           <select
             value={eventType}
             onChange={(e) => setEventType(e.target.value)}
-            style={{ padding: "10px" }}
+            style={inputStyle}
           >
             <option value="class">class</option>
             <option value="event">event</option>
@@ -359,7 +447,7 @@ export default function Home() {
             value={eventStart}
             onChange={(e) => setEventStart(e.target.value)}
             required
-            style={{ padding: "10px" }}
+            style={inputStyle}
           />
 
           <input
@@ -367,7 +455,7 @@ export default function Home() {
             value={eventEnd}
             onChange={(e) => setEventEnd(e.target.value)}
             required
-            style={{ padding: "10px" }}
+            style={inputStyle}
           />
 
           <input
@@ -375,10 +463,10 @@ export default function Home() {
             value={eventLocation}
             onChange={(e) => setEventLocation(e.target.value)}
             required
-            style={{ padding: "10px" }}
+            style={inputStyle}
           />
 
-          <button type="submit" style={{ padding: "10px 16px" }}>
+          <button type="submit" style={primaryButtonStyle}>
             {editingFixedEventId ? "Update Fixed Event" : "Add Fixed Event"}
           </button>
 
@@ -393,7 +481,7 @@ export default function Home() {
                 setEventEnd("2026-03-15T15:00");
                 setEventLocation("");
               }}
-              style={{ padding: "10px 16px" }}
+              style={secondaryButtonStyle}
             >
               Cancel Edit
             </button>
@@ -446,29 +534,14 @@ export default function Home() {
 
                 <button
                   onClick={() => handleEditTask(task)}
-                  style={{
-                    marginTop: "12px",
-                    marginRight: "8px",
-                    padding: "8px 12px",
-                    border: "1px solid #999",
-                    background: "#f5f5f5",
-                    borderRadius: "6px",
-                    cursor: "pointer",
-                  }}
+                  style={{ ...secondaryButtonStyle, marginTop: "12px", marginRight: "8px" }}
                 >
                   Edit Task
                 </button>
 
                 <button
                   onClick={() => handleDeleteTask(task.id)}
-                  style={{
-                    marginTop: "12px",
-                    padding: "8px 12px",
-                    border: "1px solid #d66",
-                    background: "#fff5f5",
-                    borderRadius: "6px",
-                    cursor: "pointer",
-                  }}
+                  style={{ ...dangerButtonStyle, marginTop: "12px" }}
                 >
                   Delete Task
                 </button>
@@ -511,29 +584,14 @@ export default function Home() {
 
                 <button
                   onClick={() => handleEditFixedEvent(event)}
-                  style={{
-                    marginTop: "12px",
-                    marginRight: "8px",
-                    padding: "8px 12px",
-                    border: "1px solid #999",
-                    background: "#f5f5f5",
-                    borderRadius: "6px",
-                    cursor: "pointer",
-                  }}
+                  style={{ ...secondaryButtonStyle, marginTop: "12px", marginRight: "8px" }}
                 >
                   Edit Fixed Event
                 </button>
 
                 <button
                   onClick={() => handleDeleteFixedEvent(event.id)}
-                  style={{
-                    marginTop: "12px",
-                    padding: "8px 12px",
-                    border: "1px solid #d66",
-                    background: "#fff5f5",
-                    borderRadius: "6px",
-                    cursor: "pointer",
-                  }}
+                  style={{ ...dangerButtonStyle, marginTop: "12px" }}
                 >
                   Delete Fixed Event
                 </button>
@@ -622,6 +680,7 @@ export default function Home() {
           </div>
         )}
       </section>
-    </main>
+    </div>
+  </main>
   );
 }
