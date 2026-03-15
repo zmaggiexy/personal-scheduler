@@ -6,6 +6,8 @@ from app.services.scoring import (
     get_task_date_status,
 )
 
+TASK_BREAK_MIN = 10
+
 def parse_dt(dt_str: str) -> datetime:
     return datetime.fromisoformat(dt_str)
 
@@ -13,9 +15,32 @@ def parse_dt(dt_str: str) -> datetime:
 def minutes_between(start: datetime, end: datetime) -> int:
     return int((end - start).total_seconds() // 60)
 
+def add_minutes(dt: datetime, minutes: int) -> datetime:
+    return datetime.fromtimestamp(dt.timestamp() + minutes * 60)
+
+
+def advance_slot_start_with_break(slot: dict, task_end: datetime, break_min: int = TASK_BREAK_MIN):
+    slot_end = parse_dt(slot["end_time"])
+    next_start = add_minutes(task_end, break_min)
+
+    if next_start > slot_end:
+        next_start = slot_end
+
+    slot["start_time"] = next_start.isoformat()
+
+
+def get_effective_slot_duration(slot_start: datetime, slot_end: datetime, break_min: int = TASK_BREAK_MIN) -> int:
+    raw_duration = minutes_between(slot_start, slot_end)
+    return max(0, raw_duration - break_min)
+
+
+def can_fit_with_break(slot_start: datetime, slot_end: datetime, task_duration_min: int, break_min: int = TASK_BREAK_MIN) -> bool:
+    return task_duration_min <= get_effective_slot_duration(slot_start, slot_end, break_min)
+
+
 def get_day_bounds(schedule_date: str):
     day_start = datetime.fromisoformat(f"{schedule_date}T08:00:00")
-    day_end = datetime.fromisoformat(f"{schedule_date}T23:59:00")
+    day_end = datetime.fromisoformat(f"{schedule_date}T23:00:00")
     return day_start, day_end
 
 def get_effective_day_start(schedule_date: str):
@@ -82,16 +107,53 @@ def get_free_slots(fixed_events, schedule_date: str):
     return free_slots
 
 
+def get_task_remaining_duration(task) -> int:
+    return task.get("remaining_duration_min", task["estimated_duration_min"])
+
+
+def is_task_available_for_date(task, schedule_date: str) -> bool:
+    if task.get("status") == "completed":
+        return False
+
+    task_date = task.get("task_date")
+    if task_date and task_date > schedule_date:
+        return False
+
+    return True
+
+
+def add_task_schedule_flags(task, schedule_date: str):
+    item = dict(task)
+
+    deadline = item.get("deadline")
+    item["is_overdue"] = False
+
+    if item.get("status") != "completed" and deadline:
+        deadline_date = deadline[:10]
+        if deadline_date < schedule_date:
+            item["is_overdue"] = True
+
+    item["date_status"] = get_task_date_status(item, schedule_date)
+    return item
+
+
 def generate_schedule(tasks, fixed_events, schedule_date: str):
-    active_tasks = [task for task in tasks if task.get("status") != "completed"]
-    tasks = sorted(active_tasks, key=lambda t: (t["deadline"], -t["priority"]))
+    available_tasks = [
+        add_task_schedule_flags(task, schedule_date)
+        for task in tasks
+        if is_task_available_for_date(task, schedule_date)
+    ]
+    tasks = sorted(
+        available_tasks,
+        key=lambda t: ((t["deadline"] or "9999-12-31T23:59:59"), -t["priority"])
+    )
     free_slots = get_free_slots(fixed_events, schedule_date)
 
     schedule = []
     unscheduled_tasks = []
 
     for task in tasks:
-        remaining_duration = task["estimated_duration_min"]
+        remaining_duration = get_task_remaining_duration(task)
         splittable = task.get("splittable", False)
         min_block_min = task.get("min_block_min", 30)
 
@@ -103,7 +165,9 @@ def generate_schedule(tasks, fixed_events, schedule_date: str):
                 slot_end = parse_dt(slot["end_time"])
                 slot_duration = minutes_between(slot_start, slot_end)
 
-                if slot_duration >= remaining_duration:
+                effective_slot_duration = get_effective_slot_duration(slot_start, slot_end)
+
+                if remaining_duration <= effective_slot_duration:
                     task_end = datetime.fromtimestamp(
                         slot_start.timestamp() + remaining_duration * 60
                     )
@@ -117,11 +181,12 @@ def generate_schedule(tasks, fixed_events, schedule_date: str):
                             "start_time": slot_start.isoformat(),
                             "end_time": task_end.isoformat(),
                             "energy_cost": task["energy_cost"],
-                            "date_status": get_task_date_status(task, schedule_date),
+                            "date_status": task["date_status"],
+                            "is_overdue": task["is_overdue"],
                         }
                     )
 
-                    slot["start_time"] = task_end.isoformat()
+                    advance_slot_start_with_break(slot, task_end)
                     placed = True
                     break
 
@@ -129,7 +194,7 @@ def generate_schedule(tasks, fixed_events, schedule_date: str):
                 unscheduled_tasks.append(
                     {
                         **task,
-                        "date_status": get_task_date_status(task, schedule_date),
+                        "remaining_duration_min": remaining_duration,
                     }
                 )
 
@@ -142,10 +207,13 @@ def generate_schedule(tasks, fixed_events, schedule_date: str):
                 slot_end = parse_dt(slot["end_time"])
                 slot_duration = minutes_between(slot_start, slot_end)
 
-                if slot_duration < min_block_min:
+                effective_slot_duration = get_effective_slot_duration(slot_start, slot_end)
+
+                if effective_slot_duration < min_block_min:
                     continue
 
-                block_duration = min(slot_duration, remaining_duration)
+                effective_slot_duration = get_effective_slot_duration(slot_start, slot_end)
+                block_duration = min(effective_slot_duration, remaining_duration)
 
                 if block_duration < min_block_min:
                     continue
@@ -163,11 +231,12 @@ def generate_schedule(tasks, fixed_events, schedule_date: str):
                         "start_time": slot_start.isoformat(),
                         "end_time": task_end.isoformat(),
                         "energy_cost": task["energy_cost"],
-                        "date_status": get_task_date_status(task, schedule_date),
+                        "date_status": task["date_status"],
+                        "is_overdue": task["is_overdue"],
                     }
                 )
 
-                slot["start_time"] = task_end.isoformat()
+                advance_slot_start_with_break(slot, task_end)
                 remaining_duration -= block_duration
 
             if remaining_duration > 0:
@@ -175,7 +244,6 @@ def generate_schedule(tasks, fixed_events, schedule_date: str):
                     {
                         **task,
                         "remaining_duration_min": remaining_duration,
-                        "date_status": get_task_date_status(task, schedule_date),
                     }
                 )
     day_start, day_end = get_day_bounds(schedule_date)
@@ -237,8 +305,12 @@ def rank_tasks_for_slot(tasks, schedule_date: str, slot_duration_min):
 def generate_score_based_schedule(tasks, fixed_events, schedule_date: str):
     free_slots = get_free_slots(fixed_events, schedule_date)
 
-    active_tasks = [task for task in tasks if task.get("status") != "completed"]
-    remaining_tasks = [dict(task) for task in active_tasks]
+    available_tasks = [
+        add_task_schedule_flags(task, schedule_date)
+        for task in tasks
+        if is_task_available_for_date(task, schedule_date)
+    ]
+    remaining_tasks = [dict(task) for task in available_tasks]
     schedule = []
 
     day_start = get_effective_day_start(schedule_date)
@@ -252,11 +324,12 @@ def generate_score_based_schedule(tasks, fixed_events, schedule_date: str):
             slot_start = parse_dt(slot["start_time"])
             slot_end = parse_dt(slot["end_time"])
             slot_duration = minutes_between(slot_start, slot_end)
+            effective_slot_duration = get_effective_slot_duration(slot_start, slot_end)
 
-            if slot_duration <= 0:
+            if effective_slot_duration <= 0:
                 continue
 
-            ranked_tasks = rank_tasks_for_slot(remaining_tasks, schedule_date, slot_duration)
+            ranked_tasks = rank_tasks_for_slot(remaining_tasks, schedule_date, effective_slot_duration)
 
             chosen = None
             chosen_score = None
@@ -264,17 +337,17 @@ def generate_score_based_schedule(tasks, fixed_events, schedule_date: str):
 
             for item in ranked_tasks:
                 task = item["task"]
-                estimate = task["estimated_duration_min"]
+                estimate = get_task_remaining_duration(task)
                 splittable = task.get("splittable", False)
                 min_block_min = task.get("min_block_min", 30)
 
-                if estimate <= slot_duration:
+                if estimate <= effective_slot_duration:
                     chosen = task
                     chosen_score = item["score"]
                     chosen_breakdown = item["score_breakdown"]
                     break
 
-                if splittable and slot_duration >= min_block_min:
+                if splittable and effective_slot_duration >= min_block_min:
                     chosen = task
                     chosen_score = item["score"]
                     chosen_breakdown = item["score_breakdown"]
@@ -283,7 +356,7 @@ def generate_score_based_schedule(tasks, fixed_events, schedule_date: str):
             if chosen is None:
                 continue
 
-            remaining_duration = chosen["estimated_duration_min"]
+            remaining_duration = get_task_remaining_duration(chosen)
             splittable = chosen.get("splittable", False)
             min_block_min = chosen.get("min_block_min", 30)
 
@@ -303,16 +376,17 @@ def generate_score_based_schedule(tasks, fixed_events, schedule_date: str):
                         "energy_cost": chosen["energy_cost"],
                         "score": chosen_score,
                         "score_breakdown": chosen_breakdown,
-                        "date_status": get_task_date_status(chosen, schedule_date),
+                        "date_status": chosen["date_status"],
+                        "is_overdue": chosen["is_overdue"],
                     }
                 )
 
-                slot["start_time"] = task_end.isoformat()
+                advance_slot_start_with_break(slot, task_end)
                 remaining_tasks = [t for t in remaining_tasks if t["id"] != chosen["id"]]
                 progress_made = True
 
             else:
-                block_duration = min(slot_duration, remaining_duration)
+                block_duration = min(effective_slot_duration, remaining_duration)
 
                 if block_duration < min_block_min:
                     continue
@@ -332,11 +406,12 @@ def generate_score_based_schedule(tasks, fixed_events, schedule_date: str):
                         "energy_cost": chosen["energy_cost"],
                         "score": chosen_score,
                         "score_breakdown": chosen_breakdown,
-                        "date_status": get_task_date_status(chosen, schedule_date),
+                        "date_status": chosen["date_status"],
+                        "is_overdue": chosen["is_overdue"],
                     }
                 )
 
-                slot["start_time"] = task_end.isoformat()
+                advance_slot_start_with_break(slot, task_end)
 
                 new_remaining = remaining_duration - block_duration
 
@@ -347,7 +422,7 @@ def generate_score_based_schedule(tasks, fixed_events, schedule_date: str):
                     for task in remaining_tasks:
                         if task["id"] == chosen["id"]:
                             updated_task = dict(task)
-                            updated_task["estimated_duration_min"] = new_remaining
+                            updated_task["remaining_duration_min"] = new_remaining
                             updated_tasks.append(updated_task)
                         else:
                             updated_tasks.append(task)
@@ -364,13 +439,7 @@ def generate_score_based_schedule(tasks, fixed_events, schedule_date: str):
         if not progress_made:
             break
 
-    unscheduled_tasks = [
-        {
-            **task,
-            "date_status": get_task_date_status(task, schedule_date),
-        }
-        for task in remaining_tasks
-    ]
+    unscheduled_tasks = [dict(task) for task in remaining_tasks]
 
     fixed_blocks = []
     for event in fixed_events:

@@ -1,135 +1,196 @@
-# AGENTS.md
+# Personal Scheduler
 
-## Project
-This repository contains a personal scheduler web app for a single student user.
+A personal scheduler web app for a single student user.
 
-The app should:
-- manage fixed schedule items (classes, events, appointments)
-- manage flexible tasks with duration, deadline, energy cost, and priority
-- automatically generate a feasible schedule for free time slots
-- support user feedback (complete / partial / skip / postpone)
-- recompute only future schedule blocks
-- recommend study location based on travel time, current context, and task type
+This project helps manage fixed events and flexible tasks, then generates a feasible daily schedule for available free time slots.
 
-## Product constraints
-This is NOT a chatbot-first project.
-The main UX is a structured web app with forms and a visual day timeline.
+## Current stack
 
-Do not build a chat interface unless explicitly requested later.
+- Frontend: Next.js + TypeScript
+- Backend: FastAPI + Python
+- Database: SQLite
+- ORM: SQLAlchemy
+- Local dev scripts: Windows `.bat` scripts for one-click start/stop
 
-## Architecture
-Use this stack unless there is a strong reason to change it:
-- frontend: Next.js + TypeScript
-- backend: FastAPI + Python
-- database: SQLite for v1
-- ORM: SQLAlchemy or SQLModel
-- testing: pytest for backend, Playwright for frontend E2E
+## Current features
 
-Keep frontend and backend clearly separated.
+### Fixed events
+- Create fixed schedule items such as classes, appointments, and other time-specific events
+- Edit and delete fixed events
+- Fixed events are included in the day timeline and block scheduling time
 
-## Scheduling principles
-The scheduler must be deterministic and rule-based.
+### Tasks
+- Create flexible tasks with:
+  - title
+  - estimated duration
+  - deadline
+  - energy cost
+  - priority
+  - splittable
+  - min block length
+- Mark tasks as completed
+- Show unscheduled tasks separately
+- Flag overdue tasks
 
-Do NOT rely on an LLM to directly generate the final schedule.
-AI usage, if added later, should be optional and limited to:
+### Routine tasks
+- Create recurring routine tasks
+- Support daily and weekly routines
+- Edit routine tasks
+- Pause / activate routine tasks
+- Delete routine tasks
+- When a routine task template is edited, related generated task instances are synced
+
+### Scheduling
+- Generate free slots by subtracting fixed events from the planning horizon
+- Generate rule-based or score-based schedules
+- Avoid overlaps with fixed events
+- Avoid overlaps between task blocks
+- Respect task splitting rules
+- Add a default break buffer between task blocks
+- Filter scheduling results by selected date
+- Show task date status and overdue status
+
+### Timeline UI
+- Structured web app interface
+- Day timeline view
+- Task list
+- Fixed event manager
+- Routine task manager
+
+## Product direction
+
+This is **not** a chatbot-first project.
+
+The main UX is a structured web app with forms and a visual timeline.
+
+The scheduler is intended to be:
+- deterministic
+- rule-based
+- testable
+- usable without AI features
+
+LLM or AI support, if added later, should remain optional and limited to:
 - parsing natural-language task input into structured fields
 - suggesting duration
 - suggesting energy level
 
-The app must remain fully functional when AI features are disabled.
+## Scheduling principles
 
-## Scheduling rules for v1
-Implement these first:
-1. Generate free slots by subtracting fixed events from the planning horizon.
-2. Schedule tasks into free slots without overlap.
-3. Respect deadlines when possible.
-4. Split tasks only if `splittable=true`.
-5. Never create task blocks shorter than `min_block_min`.
-6. Recompute only future schedule blocks after feedback.
-7. Warn when a task cannot be scheduled before its deadline.
+The scheduling system should follow these rules:
 
-Initial scheduling priority:
+1. Generate free slots by subtracting fixed events from the planning horizon
+2. Schedule tasks into free slots without overlap
+3. Respect deadlines when possible
+4. Split tasks only if `splittable = true`
+5. Never create task blocks shorter than `min_block_min`
+6. Recompute only future schedule blocks after user feedback
+7. Warn when a task cannot be scheduled before its deadline
+
+Current scheduling priority is based on:
 - deadline urgency
 - task priority
 - duration fit
 - overlap avoidance
 
-Energy balancing and location recommendation should be included, but keep the heuristics simple and explicit.
+The current implementation also includes:
+- explicit overdue tagging
+- date-aware task availability
+- a simple break buffer between task blocks
 
-## Keep v1 simple
-Avoid unnecessary complexity.
-Do not add:
-- real-time collaboration
-- authentication
-- calendar sync
-- map APIs
-- background jobs
-- websocket features
-unless explicitly asked later.
+## Repository structure
 
-## Code organization
-Prefer a structure similar to:
+Current structure:
 
-- `frontend/` for Next.js app
-- `backend/` for FastAPI app
-- `backend/app/models/`
-- `backend/app/routes/`
-- `backend/app/services/`
-- `backend/app/services/scheduler/`
-- `backend/tests/`
-- `docs/`
+    personal-scheduler/
+      frontend/
+      backend/
+        main.py
+        app/
 
-Put all scheduling logic in backend service modules.
-Do not put scheduling logic in frontend components.
+Planned structure to move toward:
 
-## Testing requirements
-Whenever scheduling behavior is added or changed:
-- add or update backend unit tests
-- test overlap prevention
-- test deadline handling
-- test rescheduling behavior
+    frontend/
+    backend/
+    backend/app/models/
+    backend/app/routes/
+    backend/app/services/
+    backend/app/services/scheduler/
+    backend/tests/
+    docs/
 
-Minimum required tests:
+## Running locally
+
+### Backend
+
+From the `backend/` directory:
+
+`python -m uvicorn main:app --reload`
+
+### Frontend
+
+From the `frontend/` directory:
+
+`npm run dev`
+
+## One-click local development
+
+From the project root:
+
+- `start-dev.bat` starts backend and frontend
+- `stop-dev.bat` stops processes using ports 8000 and 3000
+
+## Time and date assumptions
+
+- APIs should use ISO datetime strings
+- Timezone handling should be explicit
+- Current development assumes a single-user personal setup
+- Timezone-safe handling still needs further cleanup and documentation
+
+## Current limitations
+
+This is still an early local-first version.
+
+Not fully implemented yet:
+- location-aware scheduling
+- travel-time-aware scheduling
+- partial / skip / postpone feedback flow
+- recompute-only-future rescheduling flow
+- full automated test coverage
+- location manager UI
+- scheduler control panel
+- production packaging / desktop app packaging
+
+## Next priorities
+
+1. Improve scheduling realism with travel time and location awareness
+2. Add structured task feedback actions:
+   - complete
+   - partial
+   - skip
+   - postpone
+3. Recompute only future schedule blocks after feedback
+4. Add backend unit tests for scheduling behavior
+5. Improve project structure and documentation
+
+## Testing goals
+
+Whenever scheduling behavior changes, tests should cover:
+
 - free slot generation
 - no overlap with fixed events
 - no overlap between task blocks
 - task splitting rules
-- feedback-driven rescheduling
+- rescheduling behavior
 - unschedulable warning behavior
 
-## Date/time requirements
-All date/time handling must be timezone-safe.
-Use ISO datetime strings in APIs.
-Be explicit about timezone assumptions in code and README.
-
-## UI requirements
-The main UI should include:
-- today timeline view
-- task inbox / task list
-- fixed schedule manager
-- location manager
-- scheduler controls
-
-Each scheduled task block should support:
-- complete
-- partial
-- skip
-- postpone
-
-## Development workflow
-Use clear, incremental commits if committing is part of the workflow.
-Prefer implementing Phase 1 and Phase 2 before later features.
-
-When unsure, choose the simpler implementation that is easier to test.
-
-## Documentation
-Maintain:
-- `README.md` with setup and run instructions
-- brief API documentation
-- seed/demo data for local testing
+Planned tools:
+- `pytest` for backend
+- `Playwright` for frontend E2E
 
 ## Definition of done for early milestones
+
 A milestone is done only if:
+
 - app runs locally
 - CRUD works
 - schedule can be generated

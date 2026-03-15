@@ -43,7 +43,7 @@ def compute_due_soon_score(task, schedule_date: str) -> int:
 
 
 def compute_fits_slot_score(task, slot_duration_min: int) -> int:
-    estimate = task["estimated_duration_min"]
+    estimate = task.get("remaining_duration_min", task["estimated_duration_min"])
     splittable = task.get("splittable", False)
     min_block_min = task.get("min_block_min", 30)
 
@@ -63,7 +63,7 @@ def compute_fits_slot_score(task, slot_duration_min: int) -> int:
 
 
 def compute_size_penalty(task) -> int:
-    estimate = task["estimated_duration_min"]
+    estimate = task.get("remaining_duration_min", task["estimated_duration_min"])
     splittable = task.get("splittable", False)
 
     if estimate >= 180 and not splittable:

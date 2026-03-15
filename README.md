@@ -1,103 +1,198 @@
 # Personal Scheduler
 
-A personal scheduling web app for a student user.
+A personal scheduler web app for a single student user.
 
-This project helps manage:
-- fixed schedule items such as classes and events
-- flexible tasks with duration, energy cost, and deadlines
-- automatic scheduling into available free time slots
+This project helps manage fixed events and flexible tasks, then generates a feasible daily schedule for available free time slots.
 
-## Current features
-
-- Add tasks from the frontend
-- Add fixed events from the frontend
-- Generate a schedule based on free time slots
-- Support splittable tasks
-- Show:
-  - all tasks
-  - all fixed events
-  - timeline
-  - unscheduled tasks
-- Persist data with SQLite
-
-## Tech stack
+## Current stack
 
 - Frontend: Next.js + TypeScript
 - Backend: FastAPI + Python
 - Database: SQLite
 - ORM: SQLAlchemy
+- Local dev scripts: Windows `.bat` scripts for one-click start/stop
 
-## Project structure
+## Current features
 
-```text
-personal-scheduler/
-├─ AGENTS.md
-├─ spec.md
-├─ README.md
-├─ backend/
-│  ├─ main.py
-│  ├─ requirements.txt
-│  └─ app/
-│     ├─ db.py
-│     ├─ init_db.py
-│     ├─ models.py
-│     ├─ data/
-│     └─ services/
-└─ frontend/
-```
+### Fixed events
+- Create fixed schedule items such as classes, appointments, and other time-specific events
+- Edit and delete fixed events
+- Fixed events are included in the day timeline and block scheduling time
 
-## How to run
+### Tasks
+- Create flexible tasks with:
+  - title
+  - estimated duration
+  - deadline
+  - energy cost
+  - priority
+  - splittable
+  - min block length
+- Mark tasks as completed
+- Show unscheduled tasks separately
+- Flag overdue tasks
+
+### Routine tasks
+- Create recurring routine tasks
+- Support daily and weekly routines
+- Edit routine tasks
+- Pause / activate routine tasks
+- Delete routine tasks
+- When a routine task template is edited, related generated task instances are synced
+
+### Scheduling
+- Generate free slots by subtracting fixed events from the planning horizon
+- Generate rule-based or score-based schedules
+- Avoid overlaps with fixed events
+- Avoid overlaps between task blocks
+- Respect task splitting rules
+- Add a default break buffer between task blocks
+- Filter scheduling results by selected date
+- Show task date status and overdue status
+
+### Timeline UI
+- Structured web app interface
+- Day timeline view
+- Task list
+- Fixed event manager
+- Routine task manager
+
+## Product direction
+
+This is **not** a chatbot-first project.
+
+The main UX is a structured web app with forms and a visual timeline.
+
+The scheduler is intended to be:
+- deterministic
+- rule-based
+- testable
+- usable without AI features
+
+LLM or AI support, if added later, should remain optional and limited to:
+- parsing natural-language task input into structured fields
+- suggesting duration
+- suggesting energy level
+
+## Scheduling principles
+
+The scheduling system should follow these rules:
+
+1. Generate free slots by subtracting fixed events from the planning horizon
+2. Schedule tasks into free slots without overlap
+3. Respect deadlines when possible
+4. Split tasks only if `splittable = true`
+5. Never create task blocks shorter than `min_block_min`
+6. Recompute only future schedule blocks after user feedback
+7. Warn when a task cannot be scheduled before its deadline
+
+Current scheduling priority is based on:
+- deadline urgency
+- task priority
+- duration fit
+- overlap avoidance
+
+The current implementation also includes:
+- explicit overdue tagging
+- date-aware task availability
+- a simple break buffer between task blocks
+
+## Repository structure
+
+Current structure:
+
+    personal-scheduler/
+      frontend/
+      backend/
+        main.py
+        app/
+
+Planned structure to move toward:
+
+    frontend/
+    backend/
+    backend/app/models/
+    backend/app/routes/
+    backend/app/services/
+    backend/app/services/scheduler/
+    backend/tests/
+    docs/
+
+## Running locally
 
 ### Backend
 
-Open a terminal in the `backend` folder and run:
+From the `backend/` directory:
 
-```bash
-python -m pip install -r requirements.txt
-python -m uvicorn main:app --reload
-```
-
-Backend runs at:
-
-```text
-http://127.0.0.1:8000
-```
-
-API docs:
-
-```text
-http://127.0.0.1:8000/docs
-```
+`python -m uvicorn main:app --reload`
 
 ### Frontend
 
-Open another terminal in the `frontend` folder and run:
+From the `frontend/` directory:
 
-```bash
-npm install
-npm run dev
-```
+`npm run dev`
 
-Frontend runs at:
+## One-click local development
 
-```text
-http://localhost:3000
-```
+From the project root:
 
-## Notes
+- `start-dev.bat` starts backend and frontend
+- `stop-dev.bat` stops processes using ports 8000 and 3000
 
-- Data is stored in SQLite.
-- The scheduler currently uses a simple rule-based approach.
-- Tasks are scheduled into free slots after subtracting fixed events.
-- Splittable tasks can be split into multiple time blocks.
+## Time and date assumptions
 
-## Next steps
+- APIs should use ISO datetime strings
+- Timezone handling should be explicit
+- Current development assumes a single-user personal setup
+- Timezone-safe handling still needs further cleanup and documentation
 
-Possible improvements:
-- better deadline-based scheduling strategy
-- energy-aware scheduling
+## Current limitations
+
+This is still an early local-first version.
+
+Not fully implemented yet:
 - location-aware scheduling
-- editing and deleting tasks/events
-- better UI styling
-- recurring events
-- calendar integration
+- travel-time-aware scheduling
+- partial / skip / postpone feedback flow
+- recompute-only-future rescheduling flow
+- full automated test coverage
+- location manager UI
+- scheduler control panel
+- production packaging / desktop app packaging
+
+## Next priorities
+
+1. Improve scheduling realism with travel time and location awareness
+2. Add structured task feedback actions:
+   - complete
+   - partial
+   - skip
+   - postpone
+3. Recompute only future schedule blocks after feedback
+4. Add backend unit tests for scheduling behavior
+5. Improve project structure and documentation
+
+## Testing goals
+
+Whenever scheduling behavior changes, tests should cover:
+
+- free slot generation
+- no overlap with fixed events
+- no overlap between task blocks
+- task splitting rules
+- rescheduling behavior
+- unschedulable warning behavior
+
+Planned tools:
+- `pytest` for backend
+- `Playwright` for frontend E2E
+
+## Definition of done for early milestones
+
+A milestone is done only if:
+
+- app runs locally
+- CRUD works
+- schedule can be generated
+- generated schedule has no overlaps
+- tests pass

@@ -8,6 +8,9 @@ engine = create_engine(
     connect_args={"check_same_thread": False}
 )
 
+print("DATABASE_URL =", DATABASE_URL)
+print("DB file path =", engine.url.database)
+
 SessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 Base = declarative_base()

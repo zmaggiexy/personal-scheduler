@@ -30,6 +30,9 @@ type TaskItem = {
   id: string;
   title: string;
   estimated_duration_min: number;
+  remaining_duration_min?: number;
+  completed_duration_min?: number;
+  last_progress_date?: string | null;
   energy_cost: number;
   deadline: string;
   priority: number;
@@ -65,14 +68,22 @@ type ScheduleResponse = {
   unscheduled_tasks: UnscheduledTask[];
 };
 
-function formatTime(dt: string) {
-  const date = new Date(dt);
-  return date.toLocaleTimeString([], {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: false,
-  });
-}
+type RoutineTaskItem = {
+  id: string;
+  title: string;
+  estimated_duration_min: number;
+  energy_cost: number;
+  priority: number;
+  splittable?: boolean;
+  min_block_min?: number;
+  importance?: number;
+  urgency?: number;
+  difficulty?: number;
+  frequency: string;
+  weekday?: number | null;
+  is_active: boolean;
+};
+
 
 const pageStyle: React.CSSProperties = {
   minHeight: "100vh",
@@ -197,6 +208,10 @@ export default function Home() {
   const [urgency, setUrgency] = useState(3);
   const [difficulty, setDifficulty] = useState(3);
   const [status, setStatus] = useState("unscheduled");
+  const [remainingDuration, setRemainingDuration] = useState(0);
+  const [completedDuration, setCompletedDuration] = useState(0);
+  const [lastProgressDate, setLastProgressDate] = useState<string | null>(null);
+  const [progressInputs, setProgressInputs] = useState<Record<string, number>>({});
 
   const [eventTitle, setEventTitle] = useState("");
   const [eventType, setEventType] = useState("class");
@@ -207,24 +222,53 @@ export default function Home() {
 
   const now = new Date();
   const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}`;
-  const [selectedDate, setSelectedDate] = useState(todayStr);
+  const [selectedDate, setSelectedDate] = useState<string>(
+    new Date().toISOString().slice(0, 10)
+  );
+
+  const [routineTasks, setRoutineTasks] = useState<RoutineTaskItem[]>([]);
+  const [routineTitle, setRoutineTitle] = useState("");
+  const [routineDuration, setRoutineDuration] = useState(30);
+  const [routineEnergy, setRoutineEnergy] = useState(2);
+  const [routinePriority, setRoutinePriority] = useState(3);
+  const [routineFrequency, setRoutineFrequency] = useState("daily");
+  const [routineWeekday, setRoutineWeekday] = useState(0);
+  const [editingRoutineId, setEditingRoutineId] = useState<string | null>(null);
+  const [routineIsActive, setRoutineIsActive] = useState(true);
+
+
 
   async function loadData() {
     setLoading(true);
 
-    const [scheduleRes, tasksRes, fixedEventsRes] = await Promise.all([
-      fetch(`http://127.0.0.1:8000/schedule?mode=score&date=${selectedDate}`),
-      fetch("http://127.0.0.1:8000/tasks"),
-      fetch("http://127.0.0.1:8000/fixed-events"),
-    ]);
-    const scheduleData = await scheduleRes.json();
-    const tasksData = await tasksRes.json();
-    const fixedEventsData = await fixedEventsRes.json();
+    try {
+      const [scheduleRes, tasksRes, fixedEventsRes,routineTasksRes] = await Promise.all([
+        fetch(`http://127.0.0.1:8000/schedule?mode=score&date=${encodeURIComponent(selectedDate)}`),
+        fetch("http://127.0.0.1:8000/tasks"),
+        fetch("http://127.0.0.1:8000/fixed-events"),
+        fetch("http://127.0.0.1:8000/routine-tasks"),
+      ]);
 
-    setSchedule(scheduleData);
-    setTasks(tasksData);
-    setFixedEvents(fixedEventsData);
-    setLoading(false);
+      if (!scheduleRes.ok || !tasksRes.ok || !fixedEventsRes.ok || !routineTasksRes.ok) {
+        throw new Error(
+        ` loadData failed: schedule=${scheduleRes.status}, tasks=${tasksRes.status}, fixedEvents=${fixedEventsRes.status}, routineTasks=${routineTasksRes.status}`
+        );
+      }
+
+      const scheduleData = await scheduleRes.json();
+      const tasksData = await tasksRes.json();
+      const fixedEventsData = await fixedEventsRes.json();
+      const routineTasksData = await routineTasksRes.json();
+
+      setSchedule(scheduleData);
+      setTasks(tasksData);
+      setFixedEvents(fixedEventsData);
+      setRoutineTasks(routineTasksData);
+    } catch (error) {
+      console.error("loadData failed:", error);
+    } finally {
+      setLoading(false);
+    }
   }
 
   useEffect(() => {
@@ -234,9 +278,24 @@ export default function Home() {
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
 
+    const nextCompleted = editingTaskId ? completedDuration : 0;
+    const nextRemaining = editingTaskId
+      ? Math.max(0, duration - nextCompleted)
+      : duration;
+
+    const nextStatus =
+      nextRemaining === 0
+        ? "completed"
+        : nextCompleted > 0
+        ? "in_progress"
+        : "unscheduled";
+    
     const payload = {
       title,
       estimated_duration_min: duration,
+      remaining_duration_min: nextRemaining,
+      completed_duration_min: nextCompleted,
+      last_progress_date: editingTaskId ? lastProgressDate : null,
       energy_cost: energy,
       deadline,
       priority,
@@ -245,7 +304,7 @@ export default function Home() {
       importance,
       urgency,
       difficulty,
-      status,
+      status: nextStatus,
     };
 
     if (editingTaskId) {
@@ -277,6 +336,10 @@ export default function Home() {
     setDifficulty(3);
     setEditingTaskId(null);
     setStatus("unscheduled");
+    setRemainingDuration(0);
+    setCompletedDuration(0);
+    setLastProgressDate(null);
+    
 
     await loadData();
   }
@@ -336,6 +399,15 @@ export default function Home() {
     const payload = {
       title: task.title,
       estimated_duration_min: task.estimated_duration_min,
+      remaining_duration_min:
+        nextStatus === "completed"
+          ? 0
+          : task.remaining_duration_min ?? task.estimated_duration_min,
+      completed_duration_min:
+        nextStatus === "completed"
+          ? task.estimated_duration_min
+          : task.completed_duration_min ?? 0,
+      last_progress_date: task.last_progress_date ?? null,
       energy_cost: task.energy_cost,
       deadline: task.deadline,
       priority: task.priority,
@@ -370,6 +442,31 @@ export default function Home() {
     }
   }
 
+
+  async function handleLogProgress(task: TaskItem) {
+    const completedMinutes = progressInputs[task.id] ?? 0;
+    if (completedMinutes <= 0) return;
+
+    await fetch(`http://127.0.0.1:8000/tasks/${task.id}/progress`, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        completed_minutes: completedMinutes,
+        progress_date: selectedDate,
+      }),
+    });
+
+    setProgressInputs((prev) => ({
+      ...prev,
+      [task.id]: 0,
+    }));
+
+    await loadData();
+  }
+
+
   async function handleDeleteFixedEvent(eventId: string) {
     await fetch(`http://127.0.0.1:8000/fixed-events/${eventId}`, {
       method: "DELETE",
@@ -378,10 +475,146 @@ export default function Home() {
     await loadData();
   }
 
+  async function handleSubmitRoutineTask() {
+    const payload = {
+      title: routineTitle,
+      estimated_duration_min: routineDuration,
+      energy_cost: routineEnergy,
+      priority: routinePriority,
+      splittable: false,
+      min_block_min: 30,
+      importance: 3,
+      urgency: 3,
+      difficulty: 3,
+      frequency: routineFrequency,
+      weekday: routineFrequency === "weekly" ? routineWeekday : null,
+      is_active: routineIsActive,
+    };
+
+    const isEditing = editingRoutineId !== null;
+    const url = isEditing
+      ? `http://127.0.0.1:8000/routine-tasks/${editingRoutineId}`
+      : "http://127.0.0.1:8000/routine-tasks";
+
+    const method = isEditing ? "PUT" : "POST";
+
+    try {
+      const res = await fetch(url, {
+        method,
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify(payload),
+      });
+
+      if (!res.ok) {
+        throw new Error(
+          isEditing ? "Failed to update routine task" : "Failed to add routine task"
+        );
+      }
+
+      resetRoutineForm();
+      await loadData();
+    } catch (error) {
+      console.error(error);
+      alert(isEditing ? "Failed to update routine task" : "Failed to add routine task");
+    }
+  }
+
+
+  async function handleDeleteRoutineTask(routineId: string) {
+    try {
+      const res = await fetch(`http://127.0.0.1:8000/routine-tasks/${routineId}`, {
+        method: "DELETE",
+      });
+
+      if (!res.ok) {
+        throw new Error("Failed to delete routine task");
+      }
+
+      await loadData();
+    } catch (error) {
+      console.error(error);
+      alert("Failed to delete routine task");
+    }
+  }
+
+  async function handleToggleRoutineTask(task: RoutineTaskItem) {
+    try {
+      const res = await fetch(`http://127.0.0.1:8000/routine-tasks/${task.id}`, {
+        method: "PUT",
+        headers: {
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          title: task.title,
+          estimated_duration_min: task.estimated_duration_min,
+          energy_cost: task.energy_cost,
+          priority: task.priority,
+          splittable: task.splittable,
+          min_block_min: task.min_block_min,
+          importance: task.importance,
+          urgency: task.urgency,
+          difficulty: task.difficulty,
+          frequency: task.frequency,
+          weekday: task.weekday,
+          is_active: !task.is_active,
+        }),
+      });
+
+      if (!res.ok) {
+        throw new Error("Failed to update routine task");
+      }
+
+      await loadData();
+    } catch (error) {
+      console.error(error);
+      alert("Failed to update routine task");
+    }
+  }
+
+
+
+  function resetRoutineForm() {
+    setEditingRoutineId(null);
+    setRoutineTitle("");
+    setRoutineDuration(30);
+    setRoutineEnergy(2);
+    setRoutinePriority(3);
+    setRoutineFrequency("daily");
+    setRoutineWeekday(0);
+    setRoutineIsActive(true);
+  }
+
+  function startEditRoutineTask(task: RoutineTaskItem) {
+    setEditingRoutineId(task.id);
+    setRoutineTitle(task.title);
+    setRoutineDuration(task.estimated_duration_min);
+    setRoutineEnergy(task.energy_cost);
+    setRoutinePriority(task.priority);
+    setRoutineFrequency(task.frequency);
+    setRoutineWeekday(task.weekday ?? 0);
+    setRoutineIsActive(task.is_active);
+  }
+
+
+
+  function formatTime(dt: string) {
+    const date = new Date(dt);
+    return date.toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
+  }
+
   function handleEditTask(task: TaskItem) {
     setEditingTaskId(task.id);
     setTitle(task.title);
     setDuration(task.estimated_duration_min);
+    setRemainingDuration(task.remaining_duration_min ?? task.estimated_duration_min);
+    setCompletedDuration(task.completed_duration_min ?? 0);
+    setLastProgressDate(task.last_progress_date ?? null);
     setEnergy(task.energy_cost);
     setDeadline(task.deadline.slice(0, 16));
     setPriority(task.priority);
@@ -696,6 +929,250 @@ export default function Home() {
         </form>
       </section>
 
+
+      <section style={sectionStyle}>
+        <h2>{editingRoutineId ? "Edit Routine Task" : "Add Routine Task"}</h2>
+
+        <form
+          onSubmit={(e) => {
+            e.preventDefault();
+            handleSubmitRoutineTask();
+          }}
+          style={{ display: "grid", gap: "12px", marginTop: "16px" }}
+        >
+          <div style={fieldGroupStyle}>
+            <div style={fieldLabelStyle}>Routine Task Title</div>
+            <input
+              value={routineTitle}
+              onChange={(e) => setRoutineTitle(e.target.value)}
+              required
+              style={inputStyle}
+            />
+          </div>
+
+          <div
+            style={{
+              display: "grid",
+              gridTemplateColumns: "repeat(auto-fit, minmax(180px, 1fr))",
+              gap: "12px",
+            }}
+          >
+            <div style={fieldGroupStyle}>
+              <div style={fieldLabelStyle}>Duration (minutes)</div>
+              <input
+                type="number"
+                min={1}
+                value={routineDuration}
+                onChange={(e) => setRoutineDuration(Number(e.target.value))}
+                required
+                style={inputStyle}
+              />
+            </div>
+
+            <div style={fieldGroupStyle}>
+              <div style={fieldLabelStyle}>Energy Cost (1-5)</div>
+              <input
+                type="number"
+                min={1}
+                max={5}
+                value={routineEnergy}
+                onChange={(e) => setRoutineEnergy(Number(e.target.value))}
+                required
+                style={inputStyle}
+              />
+            </div>
+
+            <div style={fieldGroupStyle}>
+              <div style={fieldLabelStyle}>Priority (1-5)</div>
+              <input
+                type="number"
+                min={1}
+                max={5}
+                value={routinePriority}
+                onChange={(e) => setRoutinePriority(Number(e.target.value))}
+                required
+                style={inputStyle}
+              />
+            </div>
+          </div>
+
+          <div style={fieldGroupStyle}>
+            <div style={fieldLabelStyle}>Frequency</div>
+            <select
+              value={routineFrequency}
+              onChange={(e) => setRoutineFrequency(e.target.value)}
+              style={inputStyle}
+            >
+              <option value="daily">daily</option>
+              <option value="weekly">weekly</option>
+            </select>
+          </div>
+
+          {routineFrequency === "weekly" && (
+            <div style={fieldGroupStyle}>
+              <div style={fieldLabelStyle}>Weekday</div>
+              <select
+                value={routineWeekday}
+                onChange={(e) => setRoutineWeekday(Number(e.target.value))}
+                style={inputStyle}
+              >
+                <option value={6}>Sunday</option>
+                <option value={0}>Monday</option>
+                <option value={1}>Tuesday</option>
+                <option value={2}>Wednesday</option>
+                <option value={3}>Thursday</option>
+                <option value={4}>Friday</option>
+                <option value={5}>Saturday</option>
+              </select>
+            </div>
+          )}
+
+          <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+            <button type="submit" style={primaryButtonStyle}>
+              {editingRoutineId ? "Save Routine Task" : "Add Routine Task"}
+            </button>
+
+            {editingRoutineId && (
+              <button
+                type="button"
+                onClick={resetRoutineForm}
+                style={{
+                  padding: "10px 16px",
+                  borderRadius: "8px",
+                  border: "1px solid #ccc",
+                  background: "#fff",
+                  cursor: "pointer",
+                }}
+              >
+                Cancel Edit
+              </button>
+            )}
+          </div>
+        </form>
+      </section>
+
+      <section style={{ marginBottom: "32px" }}>
+        <h2>All Routine Tasks</h2>
+
+        {loading ? (
+          <p>Loading...</p>
+        ) : routineTasks.length === 0 ? (
+          <p style={{ marginTop: "16px" }}>No routine tasks yet.</p>
+        ) : (
+          <div style={{ display: "grid", gap: "12px", marginTop: "16px" }}>
+            {routineTasks.map((task) => (
+              <div
+                key={task.id}
+                style={{
+                  border: "1px solid #ddd",
+                  borderRadius: "8px",
+                  padding: "16px",
+                  background: "#f9fafb",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "flex-start",
+                    gap: "12px",
+                  }}
+                >
+                  <div>
+                    <div style={{ fontSize: "18px", fontWeight: 600 }}>{task.title}</div>
+                    <div style={{ marginTop: "4px", fontSize: "14px", color: "#555" }}>
+                      {task.is_active ? "Active" : "Paused"}
+                    </div>
+                  </div>
+
+                  <div style={{ display: "flex", gap: "8px", flexWrap: "wrap" }}>
+                    <button
+                      type="button"
+                      onClick={() => handleToggleRoutineTask(task)}
+                      style={{
+                        padding: "8px 12px",
+                        borderRadius: "6px",
+                        border: "1px solid #ccc",
+                        background: "#fff",
+                        cursor: "pointer",
+                      }}
+                    >
+                      {task.is_active ? "Pause" : "Activate"}
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const confirmed = window.confirm(
+                          `Delete routine task "${task.title}"?`
+                        );
+                        if (confirmed) {
+                          handleDeleteRoutineTask(task.id);
+                        }
+                      }}
+                      style={{
+                        padding: "8px 12px",
+                        borderRadius: "6px",
+                        border: "1px solid #dc2626",
+                        background: "#fff",
+                        color: "#dc2626",
+                        cursor: "pointer",
+                      }}
+                    >
+                      Delete
+                    </button>
+
+                    <button
+                      type="button"
+                      onClick={() => startEditRoutineTask(task)}
+                      style={{
+                        padding: "8px 12px",
+                        borderRadius: "6px",
+                        border: "1px solid #ccc",
+                        background: "#fff",
+                        cursor: "pointer",
+                      }}
+                    >
+                      Edit
+                    </button>    
+
+                  </div>
+                </div>
+
+                <div style={{ marginTop: "12px", fontSize: "14px" }}>
+                  Duration: {task.estimated_duration_min} min
+                </div>
+                <div style={{ marginTop: "4px", fontSize: "14px" }}>
+                  Energy: {task.energy_cost}
+                </div>
+                <div style={{ marginTop: "4px", fontSize: "14px" }}>
+                  Priority: {task.priority}
+                </div>
+                <div style={{ marginTop: "4px", fontSize: "14px" }}>
+                  Frequency: {task.frequency}
+                  {task.frequency === "weekly" &&
+                  task.weekday !== undefined &&
+                  task.weekday !== null
+                    ? ` (${
+                        [
+                          "Monday",
+                          "Tuesday",
+                          "Wednesday",
+                          "Thursday",
+                          "Friday",
+                          "Saturday",
+                          "Sunday",
+                        ][task.weekday]
+                      })`
+                    : ""}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </section>
+
+
       <section style={{ marginBottom: "32px" }}>
         <h2>All Tasks</h2>
 
@@ -717,6 +1194,14 @@ export default function Home() {
 
                 <div style={{ marginTop: "8px", fontSize: "14px" }}>
                   Duration: {task.estimated_duration_min} min
+                </div>
+
+                <div style={{ marginTop: "4px", fontSize: "14px" }}>
+                  Completed: {task.completed_duration_min ?? 0} min
+                </div>
+
+                <div style={{ marginTop: "4px", fontSize: "14px" }}>
+                  Remaining: {task.remaining_duration_min ?? task.estimated_duration_min} min
                 </div>
 
                 <div style={{ marginTop: "4px", fontSize: "14px" }}>
@@ -749,6 +1234,25 @@ export default function Home() {
 
                 <div style={{ marginTop: "4px", fontSize: "14px" }}>
                   Splittable: {task.splittable ? "Yes" : "No"}
+                </div>
+
+                <div style={{ marginTop: "12px", display: "flex", gap: "8px", alignItems: "center" }}>
+                  <input
+                    type="number"
+                    min={1}
+                    placeholder="Minutes done"
+                    value={progressInputs[task.id] ?? ""}
+                    onChange={(e) =>
+                      setProgressInputs((prev) => ({
+                        ...prev,
+                        [task.id]: Number(e.target.value),
+                      }))
+                    }
+                    style={inputStyle}
+                  />
+                  <button onClick={() => handleLogProgress(task)} style={primaryButtonStyle}>
+                    Log Progress
+                  </button>
                 </div>
 
                 <button
