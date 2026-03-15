@@ -236,6 +236,8 @@ export default function Home() {
   const [editingRoutineId, setEditingRoutineId] = useState<string | null>(null);
   const [routineIsActive, setRoutineIsActive] = useState(true);
 
+  const [taskFilter, setTaskFilter] = useState<"active" | "all" | "completed">("active");
+
 
 
   async function loadData() {
@@ -573,6 +575,10 @@ export default function Home() {
     }
   }
 
+  async function handleRecomputeSchedule() {
+    await loadData();
+  }
+
 
 
   function resetRoutineForm() {
@@ -633,6 +639,12 @@ export default function Home() {
     setEventEnd(event.end_time.slice(0, 16));
     setEventLocation(event.location);
   }
+
+  const filteredTasks = tasks.filter((task) => {
+    if (taskFilter === "active") return task.status !== "completed";
+    if (taskFilter === "completed") return task.status === "completed";
+    return true;
+  });
 
   return (
     <main style={pageStyle}>
@@ -1176,11 +1188,55 @@ export default function Home() {
       <section style={{ marginBottom: "32px" }}>
         <h2>All Tasks</h2>
 
+        <div style={{ display: "flex", gap: "8px", marginTop: "12px", flexWrap: "wrap" }}>
+          <button
+            type="button"
+            onClick={() => setTaskFilter("active")}
+            style={{
+              padding: "8px 12px",
+              borderRadius: "6px",
+              border: "1px solid #ccc",
+              background: taskFilter === "active" ? "#e5e7eb" : "#fff",
+              cursor: "pointer",
+            }}
+          >
+            Active
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTaskFilter("all")}
+            style={{
+              padding: "8px 12px",
+              borderRadius: "6px",
+              border: "1px solid #ccc",
+              background: taskFilter === "all" ? "#e5e7eb" : "#fff",
+              cursor: "pointer",
+            }}
+          >
+            All
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setTaskFilter("completed")}
+            style={{
+              padding: "8px 12px",
+              borderRadius: "6px",
+              border: "1px solid #ccc",
+              background: taskFilter === "completed" ? "#e5e7eb" : "#fff",
+              cursor: "pointer",
+            }}
+          >
+            Completed
+          </button>
+        </div>
+
         {loading ? (
           <p>Loading...</p>
         ) : (
           <div style={{ display: "grid", gap: "12px", marginTop: "16px" }}>
-            {tasks.map((task) => (
+            {filteredTasks.map((task) => (
               <div
                 key={task.id}
                 style={{
@@ -1334,6 +1390,14 @@ export default function Home() {
 
       <section style={{ marginBottom: "32px" }}>
         <h2>Timeline ({selectedDate})</h2>
+
+        <button
+          type="button"
+          onClick={handleRecomputeSchedule}
+          style={primaryButtonStyle}
+        >
+          Recompute Schedule
+        </button>
 
         {loading ? (
           <p>Loading...</p>

@@ -44,12 +44,7 @@ def get_day_bounds(schedule_date: str):
     return day_start, day_end
 
 def get_effective_day_start(schedule_date: str):
-    day_start, day_end = get_day_bounds(schedule_date)
-    now = datetime.now()
-
-    if now.date() == day_start.date():
-        return max(day_start, now)
-
+    day_start, _ = get_day_bounds(schedule_date)
     return day_start
 
 

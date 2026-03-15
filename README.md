@@ -49,6 +49,7 @@ This project helps manage fixed events and flexible tasks, then generates a feas
 - Add a default break buffer between task blocks
 - Filter scheduling results by selected date
 - Show task date status and overdue status
+- Only reschedule when the user clicks on "Regenerate Schedule"
 
 ### Timeline UI
 - Structured web app interface
@@ -68,6 +69,11 @@ The scheduler is intended to be:
 - rule-based
 - testable
 - usable without AI features
+
+V1-goals for the scheduler:
+- The app should reduce unnecessary day-of execution control rather than increase it.
+- In v1, avoid adding convenience actions that make it easier to skip of defer work impulsively.
+- Use a small execution feedback surface: complete, mark progress, and regenerate schedule when needed.
 
 LLM or AI support, if added later, should remain optional and limited to:
 - parsing natural-language task input into structured fields
