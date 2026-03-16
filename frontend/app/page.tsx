@@ -23,6 +23,9 @@ type TimelineItem = {
     split_bonus?: number;
     total?: number;
   };
+  assigned_location?: string | null;
+  assigned_zone?: string | null;
+  location_source?: string;
   date_status?: "overdue" | "due_today" | "upcoming";
 };
 
@@ -42,6 +45,7 @@ type TaskItem = {
   importance?: number;
   urgency?: number;
   difficulty?: number;
+  location?: string | null;
 };
 
 type FixedEventItem = {
@@ -79,8 +83,18 @@ type RoutineTaskItem = {
   importance?: number;
   urgency?: number;
   difficulty?: number;
+  location?: string | null;
   frequency: string;
   weekday?: number | null;
+  is_active: boolean;
+};
+
+type LocationItem = {
+  id: string;
+  name: string;
+  zone: string;
+  type: "dorm" | "library" | "classroom" | "canteen" | "other";
+  preference_score: number;
   is_active: boolean;
 };
 
@@ -172,6 +186,20 @@ const dangerButtonStyle: React.CSSProperties = {
   cursor: "pointer",
 };
 
+
+const listItemStyle: React.CSSProperties = {
+  border: "1px solid #e5e7eb",
+  borderRadius: "12px",
+  padding: "12px",
+  backgroundColor: "#ffffff",
+};
+
+const formStyle: React.CSSProperties = {
+  display: "flex",
+  flexDirection: "column",
+  gap: "12px",
+};
+
 const inputStyle: React.CSSProperties = {
   padding: "10px 12px",
   border: "1px solid #d1d5db",
@@ -207,6 +235,7 @@ export default function Home() {
   const [importance, setImportance] = useState(3);
   const [urgency, setUrgency] = useState(3);
   const [difficulty, setDifficulty] = useState(3);
+  const [taskLocation, setTaskLocation] = useState("");
   const [status, setStatus] = useState("unscheduled");
   const [remainingDuration, setRemainingDuration] = useState(0);
   const [completedDuration, setCompletedDuration] = useState(0);
@@ -231,6 +260,7 @@ export default function Home() {
   const [routineDuration, setRoutineDuration] = useState(30);
   const [routineEnergy, setRoutineEnergy] = useState(2);
   const [routinePriority, setRoutinePriority] = useState(3);
+  const [routineLocation, setRoutineLocation] = useState("");
   const [routineFrequency, setRoutineFrequency] = useState("daily");
   const [routineWeekday, setRoutineWeekday] = useState(0);
   const [editingRoutineId, setEditingRoutineId] = useState<string | null>(null);
@@ -238,17 +268,27 @@ export default function Home() {
 
   const [taskFilter, setTaskFilter] = useState<"active" | "all" | "completed">("active");
 
+  const [locations, setLocations] = useState<LocationItem[]>([]);
+  const [editingLocationId, setEditingLocationId] = useState<string | null>(null);
+
+  const [locationName, setLocationName] = useState("");
+  const [locationZone, setLocationZone] = useState("");
+  const [locationType, setLocationType] = useState<"dorm" | "library" | "classroom" | "canteen" | "other">("library");
+  const [locationPreferenceScore, setLocationPreferenceScore] = useState(0);
+  const [locationIsActive, setLocationIsActive] = useState(true);
+
 
 
   async function loadData() {
     setLoading(true);
 
     try {
-      const [scheduleRes, tasksRes, fixedEventsRes,routineTasksRes] = await Promise.all([
+      const [scheduleRes, tasksRes, fixedEventsRes,routineTasksRes, locationsRes] = await Promise.all([
         fetch(`http://127.0.0.1:8000/schedule?mode=score&date=${encodeURIComponent(selectedDate)}`),
         fetch("http://127.0.0.1:8000/tasks"),
         fetch("http://127.0.0.1:8000/fixed-events"),
         fetch("http://127.0.0.1:8000/routine-tasks"),
+        fetch("http://127.0.0.1:8000/locations")
       ]);
 
       if (!scheduleRes.ok || !tasksRes.ok || !fixedEventsRes.ok || !routineTasksRes.ok) {
@@ -261,11 +301,13 @@ export default function Home() {
       const tasksData = await tasksRes.json();
       const fixedEventsData = await fixedEventsRes.json();
       const routineTasksData = await routineTasksRes.json();
+      const locationsData = await locationsRes.json();
 
       setSchedule(scheduleData);
       setTasks(tasksData);
       setFixedEvents(fixedEventsData);
       setRoutineTasks(routineTasksData);
+      setLocations(locationsData);
     } catch (error) {
       console.error("loadData failed:", error);
     } finally {
@@ -306,6 +348,7 @@ export default function Home() {
       importance,
       urgency,
       difficulty,
+      location: taskLocation || null,
       status: nextStatus,
     };
 
@@ -336,6 +379,7 @@ export default function Home() {
     setImportance(3);
     setUrgency(3);
     setDifficulty(3);
+    setTaskLocation("");
     setEditingTaskId(null);
     setStatus("unscheduled");
     setRemainingDuration(0);
@@ -418,6 +462,7 @@ export default function Home() {
       importance: task.importance ?? 3,
       urgency: task.urgency ?? 3,
       difficulty: task.difficulty ?? 3,
+      location: task.location ?? null,
       status: nextStatus,
     };
 
@@ -488,6 +533,7 @@ export default function Home() {
       importance: 3,
       urgency: 3,
       difficulty: 3,
+      location: routineLocation || null,
       frequency: routineFrequency,
       weekday: routineFrequency === "weekly" ? routineWeekday : null,
       is_active: routineIsActive,
@@ -558,6 +604,7 @@ export default function Home() {
           importance: task.importance,
           urgency: task.urgency,
           difficulty: task.difficulty,
+          location: task.location ?? null,
           frequency: task.frequency,
           weekday: task.weekday,
           is_active: !task.is_active,
@@ -576,9 +623,67 @@ export default function Home() {
   }
 
   async function handleRecomputeSchedule() {
+    setLoading(true);
+    try {
+      const res = await fetch(
+        `http://127.0.0.1:8000/schedule?mode=score&date=${encodeURIComponent(selectedDate)}&start_from_now=true`
+      );
+      const data = await res.json();
+      setSchedule(data);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+
+  async function handleSubmitLocation(e: React.FormEvent) {
+    e.preventDefault();
+
+    const payload = {
+      name: locationName,
+      zone: locationZone,
+      type: locationType,
+      preference_score: locationPreferenceScore,
+      is_active: locationIsActive,
+    };
+
+    const url = editingLocationId
+      ? `http://127.0.0.1:8000/locations/${editingLocationId}`
+      : "http://127.0.0.1:8000/locations";
+
+    const method = editingLocationId ? "PUT" : "POST";
+
+    const res = await fetch(url, {
+      method,
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+
+    if (!res.ok) {
+      alert("Failed to save location");
+      return;
+    }
+
+    resetLocationForm();
     await loadData();
   }
 
+  async function handleDeleteLocation(locationId: string) {
+    const res = await fetch(`http://127.0.0.1:8000/locations/${locationId}`, {
+      method: "DELETE",
+    });
+
+    if (!res.ok) {
+      alert("Failed to delete location");
+      return;
+    }
+
+    if (editingLocationId === locationId) {
+      resetLocationForm();
+    }
+
+    await loadData();
+  }
 
 
   function resetRoutineForm() {
@@ -587,9 +692,19 @@ export default function Home() {
     setRoutineDuration(30);
     setRoutineEnergy(2);
     setRoutinePriority(3);
+    setRoutineLocation("");
     setRoutineFrequency("daily");
     setRoutineWeekday(0);
     setRoutineIsActive(true);
+  }
+
+  function resetLocationForm() {
+    setEditingLocationId(null);
+    setLocationName("");
+    setLocationZone("");
+    setLocationType("library");
+    setLocationPreferenceScore(0);
+    setLocationIsActive(true);
   }
 
   function startEditRoutineTask(task: RoutineTaskItem) {
@@ -598,6 +713,7 @@ export default function Home() {
     setRoutineDuration(task.estimated_duration_min);
     setRoutineEnergy(task.energy_cost);
     setRoutinePriority(task.priority);
+    setRoutineLocation(task.location ?? "");
     setRoutineFrequency(task.frequency);
     setRoutineWeekday(task.weekday ?? 0);
     setRoutineIsActive(task.is_active);
@@ -628,6 +744,7 @@ export default function Home() {
     setImportance(task.importance ?? 3);
     setUrgency(task.urgency ?? 3);
     setDifficulty(task.difficulty ?? 3);
+    setTaskLocation(task.location ?? "");
     setStatus(task.status);
   }
 
@@ -639,6 +756,16 @@ export default function Home() {
     setEventEnd(event.end_time.slice(0, 16));
     setEventLocation(event.location);
   }
+
+  function startEditLocation(location: LocationItem) {
+    setEditingLocationId(location.id);
+    setLocationName(location.name);
+    setLocationZone(location.zone);
+    setLocationType(location.type);
+    setLocationPreferenceScore(location.preference_score);
+    setLocationIsActive(location.is_active);
+  }
+
 
   const filteredTasks = tasks.filter((task) => {
     if (taskFilter === "active") return task.status !== "completed";
@@ -737,6 +864,16 @@ export default function Home() {
               value={deadline}
               onChange={(e) => setDeadline(e.target.value)}
               required
+              style={inputStyle}
+            />
+          </div>
+
+          <div style={fieldGroupStyle}>
+            <div style={fieldLabelStyle}>Location</div>
+            <input
+              value={taskLocation}
+              onChange={(e) => setTaskLocation(e.target.value)}
+              placeholder="Optional"
               style={inputStyle}
             />
           </div>
@@ -946,12 +1083,10 @@ export default function Home() {
         <h2>{editingRoutineId ? "Edit Routine Task" : "Add Routine Task"}</h2>
 
         <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            handleSubmitRoutineTask();
-          }}
+          onSubmit={handleSubmitRoutineTask}
           style={{ display: "grid", gap: "12px", marginTop: "16px" }}
         >
+
           <div style={fieldGroupStyle}>
             <div style={fieldLabelStyle}>Routine Task Title</div>
             <input
@@ -1009,6 +1144,16 @@ export default function Home() {
           </div>
 
           <div style={fieldGroupStyle}>
+            <div style={fieldLabelStyle}>Location</div>
+            <input
+              value={routineLocation}
+              onChange={(e) => setRoutineLocation(e.target.value)}
+              placeholder="Optional"
+              style={inputStyle}
+            />
+          </div>
+
+          <div style={fieldGroupStyle}>
             <div style={fieldLabelStyle}>Frequency</div>
             <select
               value={routineFrequency}
@@ -1062,6 +1207,93 @@ export default function Home() {
           </div>
         </form>
       </section>
+
+
+      <section style={sectionStyle}>
+        <h2>{editingLocationId ? "Edit Location" : "Add Location"}</h2>
+
+        <form
+          onSubmit={handleSubmitLocation}
+          style={{ display: "grid", gap: "12px", marginTop: "16px" }}
+        >
+          <div style={fieldGroupStyle}>
+            <div style={fieldLabelStyle}>Name</div>
+            <input
+              value={locationName}
+              onChange={(e) => setLocationName(e.target.value)}
+              placeholder="e.g. Main Library"
+              style={inputStyle}
+              required
+            />
+          </div>
+
+          <div style={fieldGroupStyle}>
+            <div style={fieldLabelStyle}>Zone</div>
+            <input
+              value={locationZone}
+              onChange={(e) => setLocationZone(e.target.value)}
+              placeholder="e.g. main_campus"
+              style={inputStyle}
+              required
+            />
+          </div>
+
+          <div style={fieldGroupStyle}>
+            <div style={fieldLabelStyle}>Type</div>
+            <select
+              value={locationType}
+              onChange={(e) =>
+                setLocationType(
+                  e.target.value as "dorm" | "library" | "classroom" | "canteen" | "other"
+                )
+              }
+              style={inputStyle}
+            >
+              <option value="dorm">Dorm</option>
+              <option value="library">Library</option>
+              <option value="classroom">Classroom</option>
+              <option value="canteen">Canteen</option>
+              <option value="other">Other</option>
+            </select>
+          </div>
+
+          <div style={fieldGroupStyle}>
+            <div style={fieldLabelStyle}>Preference Score</div>
+            <input
+              type="number"
+              value={locationPreferenceScore}
+              onChange={(e) => setLocationPreferenceScore(Number(e.target.value))}
+              style={inputStyle}
+            />
+          </div>
+
+          <label style={{ display: "flex", alignItems: "center", gap: 8 }}>
+            <input
+              type="checkbox"
+              checked={locationIsActive}
+              onChange={(e) => setLocationIsActive(e.target.checked)}
+            />
+            Active
+          </label>
+
+          <div style={{ display: "flex", gap: "8px" }}>
+            <button type="submit" style={primaryButtonStyle}>
+              {editingLocationId ? "Save Location" : "Add Location"}
+            </button>
+
+            {editingLocationId && (
+              <button
+                type="button"
+                onClick={resetLocationForm}
+                style={secondaryButtonStyle}
+              >
+                Cancel
+              </button>
+            )}
+          </div>
+        </form>
+      </section>
+
 
       <section style={{ marginBottom: "32px" }}>
         <h2>All Routine Tasks</h2>
@@ -1154,12 +1386,19 @@ export default function Home() {
                 <div style={{ marginTop: "12px", fontSize: "14px" }}>
                   Duration: {task.estimated_duration_min} min
                 </div>
+
                 <div style={{ marginTop: "4px", fontSize: "14px" }}>
                   Energy: {task.energy_cost}
                 </div>
+
                 <div style={{ marginTop: "4px", fontSize: "14px" }}>
                   Priority: {task.priority}
                 </div>
+
+                <div style={{ marginTop: "4px", fontSize: "14px" }}>
+                  Location: {task.location || "-"}
+                </div>
+                
                 <div style={{ marginTop: "4px", fontSize: "14px" }}>
                   Frequency: {task.frequency}
                   {task.frequency === "weekly" &&
@@ -1182,6 +1421,46 @@ export default function Home() {
             ))}
           </div>
         )}
+      </section>
+
+
+      <section style={{ marginBottom: "32px" }}>
+        <h2>All Locations</h2>
+
+        <div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+          {locations.map((location) => (
+            <div key={location.id} style={listItemStyle}>
+              <div style={{ fontWeight: 600 }}>{location.name}</div>
+              <div style={{ marginTop: "4px", fontSize: "14px" }}>
+                Zone: {location.zone}
+              </div>
+              <div style={{ marginTop: "4px", fontSize: "14px" }}>
+                Type: {location.type}
+              </div>
+              <div style={{ marginTop: "4px", fontSize: "14px" }}>
+                Preference: {location.preference_score}
+              </div>
+              <div style={{ marginTop: "4px", fontSize: "14px" }}>
+                Active: {location.is_active ? "Yes" : "No"}
+              </div>
+
+              <div style={{ display: "flex", gap: "8px", marginTop: "10px" }}>
+                <button
+                  onClick={() => startEditLocation(location)}
+                  style={secondaryButtonStyle}
+                >
+                  Edit
+                </button>
+                <button
+                  onClick={() => handleDeleteLocation(location.id)}
+                  style={dangerButtonStyle}
+                >
+                  Delete
+                </button>
+              </div>
+            </div>
+          ))}
+        </div>
       </section>
 
 
@@ -1282,6 +1561,10 @@ export default function Home() {
 
                 <div style={{ marginTop: "4px", fontSize: "14px" }}>
                   Deadline: {task.deadline}
+                </div>
+
+                <div style={{ marginTop: "4px", fontSize: "14px" }}>
+                  Location: {task.location || "-"}
                 </div>
 
                 <div style={{ marginTop: "4px", fontSize: "14px" }}>
@@ -1428,9 +1711,10 @@ export default function Home() {
                   )}
                 </div>
 
-                {item.location && (
+                {(item.assigned_location || item.location) && (
                   <div style={{ marginTop: "4px", fontSize: "14px" }}>
-                    Location: {item.location}
+                    Location: {item.assigned_location || item.location}
+                    {item.location_source === "assigned" && " (assigned)"}
                   </div>
                 )}
 

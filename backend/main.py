@@ -1,6 +1,6 @@
 from uuid import uuid4
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import Optional
@@ -41,6 +41,14 @@ from app.data.tasks import (
     get_tasks_data,
     update_task_data,
     update_tasks_by_source_routine_id,
+)
+
+from app.data.locations import (
+    add_location_data,
+    delete_location_data,
+    get_location_by_id_data,
+    get_locations_data,
+    update_location_data,
 )
 
 from app.init_db import init_db
@@ -118,6 +126,7 @@ def materialize_routine_tasks_for_date(db, schedule_date: str):
             "importance": routine["importance"],
             "urgency": routine["urgency"],
             "difficulty": routine["difficulty"],
+            "location": routine.get("location"),
             "source_routine_id": routine["id"],
             "task_date": schedule_date,
         }
@@ -136,6 +145,7 @@ class TaskCreate(BaseModel):
     importance: int = 3
     urgency: int = 3
     difficulty: int = 3
+    location: Optional[str] = None
 
 
 class TaskUpdate(BaseModel):
@@ -152,6 +162,7 @@ class TaskUpdate(BaseModel):
     importance: int = 3
     urgency: int = 3
     difficulty: int = 3
+    location: Optional[str] = None
     status: str = "unscheduled"
 
 
@@ -165,6 +176,7 @@ class RoutineTaskCreate(BaseModel):
     importance: int = 3
     urgency: int = 3
     difficulty: int = 3
+    location: Optional[str] = None
     frequency: str
     weekday: Optional[int] = None
     is_active: bool = True
@@ -180,6 +192,7 @@ class RoutineTaskUpdate(BaseModel):
     importance: int = 3
     urgency: int = 3
     difficulty: int = 3
+    location: Optional[str] = None
     frequency: str
     weekday: Optional[int] = None
     is_active: bool = True
@@ -196,6 +209,21 @@ class FixedEventCreate(BaseModel):
     start_time: str
     end_time: str
     location: str
+
+class LocationCreate(BaseModel):
+    name: str
+    zone: str
+    type: str
+    preference_score: int = 0
+    is_active: bool = True
+
+
+class LocationUpdate(BaseModel):
+    name: str
+    zone: str
+    type: str
+    preference_score: int = 0
+    is_active: bool = True
 
 
 @app.get("/")
@@ -235,6 +263,7 @@ def create_task(task: TaskCreate):
         "importance": task.importance,
         "urgency": task.urgency,
         "difficulty": task.difficulty,
+        "location": task.location,
     }
 
     db = SessionLocal()
@@ -280,6 +309,7 @@ def update_task(task_id: str, task: TaskUpdate):
         "importance": task.importance,
         "urgency": task.urgency,
         "difficulty": task.difficulty,
+        "location": task.location,
         "status": new_status,
     }
 
@@ -327,6 +357,7 @@ def update_task_progress(task_id: str, progress: TaskProgressUpdate):
             "importance": task.get("importance", 3),
             "urgency": task.get("urgency", 3),
             "difficulty": task.get("difficulty", 3),
+            "location": task.get("location"),
             "status": new_status,
         }
 
@@ -402,17 +433,34 @@ def free_slots(date: str = DEFAULT_SCHEDULE_DATE):
 
 
 @app.get("/schedule")
-def schedule(mode: str = "rule", date: str = DEFAULT_SCHEDULE_DATE):
+def schedule(
+    mode: str = "rule",
+    date: str = DEFAULT_SCHEDULE_DATE,
+    start_from_now: bool = False,
+):
     db = SessionLocal()
     try:
         materialize_routine_tasks_for_date(db, date)
         tasks = get_tasks_data(db)
         fixed_events = get_fixed_events_data(db)
+        locations = get_locations_data(db)
 
         if mode == "score":
-            return generate_score_based_schedule(tasks, fixed_events, date)
+            return generate_score_based_schedule(
+                tasks,
+                fixed_events,
+                locations,
+                date,
+                start_from_now=start_from_now,
+            )
 
-        return generate_schedule(tasks, fixed_events, date)
+        return generate_schedule(
+            tasks,
+            fixed_events,
+            locations,
+            date,
+            start_from_now=start_from_now,
+        )
     finally:
         db.close()
 
@@ -441,6 +489,7 @@ def create_routine_task(routine: RoutineTaskCreate):
             "importance": routine.importance,
             "urgency": routine.urgency,
             "difficulty": routine.difficulty,
+            "location": routine.location,
             "frequency": routine.frequency,
             "weekday": routine.weekday,
             "is_active": routine.is_active,
@@ -464,6 +513,7 @@ def update_routine_task(routine_id: str, routine: RoutineTaskUpdate):
             "importance": routine.importance,
             "urgency": routine.urgency,
             "difficulty": routine.difficulty,
+            "location": routine.location,
             "frequency": routine.frequency,
             "weekday": routine.weekday,
             "is_active": routine.is_active,
@@ -484,5 +534,73 @@ def delete_routine_task(routine_id: str):
     db = SessionLocal()
     try:
         return delete_routine_task_data(db, routine_id)
+    finally:
+        db.close()
+
+@app.get("/locations")
+def get_locations():
+    db = SessionLocal()
+    try:
+        return get_locations_data(db)
+    finally:
+        db.close()
+
+
+@app.get("/locations/{location_id}")
+def get_location(location_id: str):
+    db = SessionLocal()
+    try:
+        location = get_location_by_id_data(db, location_id)
+        if not location:
+            raise HTTPException(status_code=404, detail="Location not found")
+        return location
+    finally:
+        db.close()
+
+
+@app.post("/locations")
+def create_location(location: LocationCreate):
+    db = SessionLocal()
+    try:
+        new_location = {
+            "id": f"location-{uuid4()}",
+            "name": location.name,
+            "zone": location.zone,
+            "type": location.type,
+            "preference_score": location.preference_score,
+            "is_active": location.is_active,
+        }
+        return add_location_data(db, new_location)
+    finally:
+        db.close()
+
+
+@app.put("/locations/{location_id}")
+def update_location(location_id: str, location: LocationUpdate):
+    db = SessionLocal()
+    try:
+        updated = {
+            "name": location.name,
+            "zone": location.zone,
+            "type": location.type,
+            "preference_score": location.preference_score,
+            "is_active": location.is_active,
+        }
+        result = update_location_data(db, location_id, updated)
+        if not result:
+            raise HTTPException(status_code=404, detail="Location not found")
+        return result
+    finally:
+        db.close()
+
+
+@app.delete("/locations/{location_id}")
+def delete_location(location_id: str):
+    db = SessionLocal()
+    try:
+        result = delete_location_data(db, location_id)
+        if not result:
+            raise HTTPException(status_code=404, detail="Location not found")
+        return result
     finally:
         db.close()

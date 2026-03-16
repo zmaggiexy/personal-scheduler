@@ -21,6 +21,7 @@ class Task(Base):
     importance = Column(Integer, default=3, nullable=False)
     urgency = Column(Integer, default=3, nullable=False)
     difficulty = Column(Integer, default=3, nullable=False)
+    location = Column(String, nullable=True)
     source_routine_id = Column(String, nullable=True)
     task_date = Column(String, nullable=True)
 
@@ -53,7 +54,20 @@ class RoutineTask(Base):
     urgency = Column(Integer, nullable=False, default=3)
     difficulty = Column(Integer, nullable=False, default=3)
 
+    location = Column(String, nullable=True)
+
     frequency = Column(String, nullable=False)   # "daily" or "weekly"
     weekday = Column(Integer, nullable=True)     # 0-6, only for weekly
 
+    is_active = Column(Boolean, nullable=False, default=True)
+    
+
+class Location(Base):
+    __tablename__ = "locations"
+
+    id = Column(String, primary_key=True, index=True)
+    name = Column(String, nullable=False, unique=True)
+    zone = Column(String, nullable=False)
+    type = Column(String, nullable=False)  # dorm | library | classroom | canteen | other
+    preference_score = Column(Integer, nullable=False, default=0)
     is_active = Column(Boolean, nullable=False, default=True)

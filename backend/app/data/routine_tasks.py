@@ -14,6 +14,7 @@ def routine_task_to_dict(routine: RoutineTask):
         "importance": routine.importance,
         "urgency": routine.urgency,
         "difficulty": routine.difficulty,
+        "location": routine.location,
         "frequency": routine.frequency,
         "weekday": routine.weekday,
         "is_active": routine.is_active,
@@ -47,6 +48,7 @@ def update_routine_task_data(db: Session, routine_id: str, routine_data: dict):
     routine.importance = routine_data["importance"]
     routine.urgency = routine_data["urgency"]
     routine.difficulty = routine_data["difficulty"]
+    routine.location = routine_data.get("location")
     routine.frequency = routine_data["frequency"]
     routine.weekday = routine_data["weekday"]
     routine.is_active = routine_data["is_active"]

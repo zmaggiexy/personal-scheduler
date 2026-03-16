@@ -2,8 +2,6 @@ from sqlalchemy.orm import Session
 
 from app.models import Task
 
-from app.models import Task
-
 def update_tasks_by_source_routine_id(db: Session, routine_id: str, routine_data: dict):
     tasks = db.query(Task).filter(Task.source_routine_id == routine_id).all()
 
@@ -37,6 +35,7 @@ def update_tasks_by_source_routine_id(db: Session, routine_id: str, routine_data
         task.importance = routine_data["importance"]
         task.urgency = routine_data["urgency"]
         task.difficulty = routine_data["difficulty"]
+        task.location = routine_data.get("location")
         task.status = new_status
 
         updated_items.append(task)
@@ -66,6 +65,7 @@ def task_to_dict(task: Task):
         "importance": task.importance,
         "urgency": task.urgency,
         "difficulty": task.difficulty,
+        "location": task.location,
         "task_date": task.task_date,
         "source_routine_id": task.source_routine_id,
     }
@@ -119,6 +119,7 @@ def update_task_data(db: Session, task_id: str, task_data: dict):
     task.importance = task_data["importance"]
     task.urgency = task_data["urgency"]
     task.difficulty = task_data["difficulty"]
+    task.location = task_data.get("location")
     task.status = task_data["status"]
 
     db.commit()
