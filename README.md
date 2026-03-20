@@ -29,6 +29,7 @@ This project helps manage fixed events and flexible tasks, then generates a feas
   - location
   - splittable
   - min block length
+  - location (optional)
 - Mark tasks as completed
 - Show unscheduled tasks separately
 - Flag overdue tasks
@@ -100,11 +101,13 @@ Current scheduling priority is based on:
 - task priority
 - duration fit
 - overlap avoidance
+- location consistency
 
 The current implementation also includes:
 - explicit overdue tagging
 - date-aware task availability
 - a simple break buffer between task blocks
+- a meal buffer at mealtimes
 
 ## Repository structure
 
@@ -112,20 +115,13 @@ Current structure:
 
     personal-scheduler/
       frontend/
+        app/
+          dashboard/
+          components/
       backend/
         main.py
         app/
 
-Planned structure to move toward:
-
-    frontend/
-    backend/
-    backend/app/models/
-    backend/app/routes/
-    backend/app/services/
-    backend/app/services/scheduler/
-    backend/tests/
-    docs/
 
 ## Running locally
 
@@ -160,12 +156,10 @@ From the project root:
 This is still an early local-first version.
 
 Not fully implemented yet:
-- location-aware scheduling
+- precise location-aware scheduling
 - travel-time-aware scheduling
 - partial / skip / postpone feedback flow
-- recompute-only-future rescheduling flow
 - full automated test coverage
-- location manager UI
 - scheduler control panel
 - production packaging / desktop app packaging
 
@@ -173,13 +167,10 @@ Not fully implemented yet:
 
 1. Improve scheduling realism with travel time and location awareness
 2. Add structured task feedback actions:
-   - complete
    - partial
    - skip
    - postpone
-3. Recompute only future schedule blocks after feedback
-4. Add backend unit tests for scheduling behavior
-5. Improve project structure and documentation
+3. Add backend unit tests for scheduling behavior
 
 ## Testing goals
 
