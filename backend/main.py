@@ -437,6 +437,7 @@ def schedule(
     mode: str = "rule",
     date: str = DEFAULT_SCHEDULE_DATE,
     start_from_now: bool = False,
+    buffer_min: int = 0,
 ):
     db = SessionLocal()
     try:
@@ -452,6 +453,7 @@ def schedule(
                 locations,
                 date,
                 start_from_now=start_from_now,
+                buffer_min=buffer_min,
             )
 
         return generate_schedule(
@@ -460,6 +462,7 @@ def schedule(
             locations,
             date,
             start_from_now=start_from_now,
+            buffer_min=buffer_min,
         )
     finally:
         db.close()

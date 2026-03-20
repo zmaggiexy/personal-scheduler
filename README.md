@@ -26,6 +26,7 @@ This project helps manage fixed events and flexible tasks, then generates a feas
   - deadline
   - energy cost
   - priority
+  - location
   - splittable
   - min block length
 - Mark tasks as completed
@@ -49,7 +50,9 @@ This project helps manage fixed events and flexible tasks, then generates a feas
 - Add a default break buffer between task blocks
 - Filter scheduling results by selected date
 - Show task date status and overdue status
-- Only reschedule when the user clicks on "Regenerate Schedule"
+- Only reschedule based on current time when the user clicks "Regenerate Schedule"
+- Add a meal guardrail feature to improve feasibility
+- Assign a location for tasks automatically
 
 ### Timeline UI
 - Structured web app interface

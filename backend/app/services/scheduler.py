@@ -19,6 +19,13 @@ def build_dt(schedule_date: str, time_str: str):
     return datetime.fromisoformat(f"{schedule_date}T{time_str}")
 
 
+def get_current_meal_window(schedule_date: str, dt: datetime):
+    for window in get_meal_windows(schedule_date):
+        if window["start"] <= dt < window["end"]:
+            return window
+    return None
+
+
 def get_meal_windows(schedule_date: str):
     return [
         {
@@ -172,6 +179,65 @@ def choose_study_location_in_zone(zone, locations):
 
     return None
 
+def get_slot_context(slot, fixed_events, schedule, locations):
+    slot_start = parse_dt(slot["start_time"])
+    slot_end = parse_dt(slot["end_time"])
+
+    day_blocks = []
+
+    for event in fixed_events:
+        day_blocks.append(
+            {
+                "type": "fixed",
+                "start_time": event["start_time"],
+                "end_time": event["end_time"],
+                "location": event.get("location"),
+            }
+        )
+
+    for block in schedule:
+        day_blocks.append(
+            {
+                "type": block["type"],
+                "start_time": block["start_time"],
+                "end_time": block["end_time"],
+                "location": block.get("location"),
+                "assigned_location": block.get("assigned_location"),
+                "assigned_zone": block.get("assigned_zone"),
+            }
+        )
+
+    timeline = sorted(day_blocks, key=lambda block: parse_dt(block["start_time"]))
+    timeline = assign_locations_to_timeline(timeline, locations)
+
+    prev_zone = None
+    next_zone = None
+    prev_location = None
+    next_location = None
+
+    for block in timeline:
+        block_end = parse_dt(block["end_time"])
+        if block_end <= slot_start:
+            prev_zone = block.get("assigned_zone")
+            prev_location = block.get("assigned_location")
+
+    for block in timeline:
+        block_start = parse_dt(block["start_time"])
+        if block_start >= slot_end:
+            next_zone = block.get("assigned_zone")
+            next_location = block.get("assigned_location")
+            break
+
+    target_zone = choose_zone(prev_zone, next_zone)
+
+    return {
+        "prev_zone": prev_zone,
+        "next_zone": next_zone,
+        "prev_location": prev_location,
+        "next_location": next_location,
+        "target_zone": target_zone,
+    }
+
 
 def choose_zone(prev_zone, next_zone):
     if prev_zone and next_zone and prev_zone == next_zone:
@@ -213,12 +279,16 @@ def can_fit_with_break(slot_start: datetime, slot_end: datetime, task_duration_m
 
 
 def get_day_bounds(schedule_date: str):
-    day_start = datetime.fromisoformat(f"{schedule_date}T08:00:00")
+    day_start = datetime.fromisoformat(f"{schedule_date}T09:00:00")
     day_end = datetime.fromisoformat(f"{schedule_date}T23:00:00")
     return day_start, day_end
 
-def get_effective_day_start(schedule_date: str, start_from_now: bool = False):
-    day_start, _ = get_day_bounds(schedule_date)
+def get_effective_day_start(
+    schedule_date: str,
+    start_from_now: bool = False,
+    buffer_min: int = 0,
+):
+    day_start, day_end = get_day_bounds(schedule_date)
 
     if not start_from_now:
         return day_start
@@ -229,14 +299,28 @@ def get_effective_day_start(schedule_date: str, start_from_now: bool = False):
     if schedule_date != today_str:
         return day_start
 
-    if now <= day_start:
-        return day_start
+    effective_start = max(now, day_start)
 
-    return now
+    if buffer_min > 0:
+        effective_start = add_minutes(effective_start, buffer_min)
+
+    if effective_start > day_end:
+        return day_end
+
+    return effective_start
 
 
-def get_free_slots(fixed_events, schedule_date: str, start_from_now: bool = False):
-    day_start = get_effective_day_start(schedule_date, start_from_now=start_from_now)
+def get_free_slots(
+    fixed_events,
+    schedule_date: str,
+    start_from_now: bool = False,
+    buffer_min: int = 0,
+):
+    day_start = get_effective_day_start(
+        schedule_date,
+        start_from_now=start_from_now,
+        buffer_min=buffer_min,
+    )
     _, day_end = get_day_bounds(schedule_date)
 
     events = []
@@ -319,17 +403,21 @@ def add_task_schedule_flags(task, schedule_date: str):
     return item
 
 
-def generate_schedule(tasks, fixed_events, locations, schedule_date: str, start_from_now: bool = False):
-    available_tasks = [
-        add_task_schedule_flags(task, schedule_date)
-        for task in tasks
-        if is_task_available_for_date(task, schedule_date)
-    ]
-    tasks = sorted(
-        available_tasks,
-        key=lambda t: ((t["deadline"] or "9999-12-31T23:59:59"), -t["priority"])
+def generate_schedule(
+    tasks,
+    fixed_events,
+    locations,
+    schedule_date: str,
+    start_from_now: bool = False,
+    buffer_min: int = 0,
+):
+    ...
+    free_slots = get_free_slots(
+        fixed_events,
+        schedule_date,
+        start_from_now=start_from_now,
+        buffer_min=buffer_min,
     )
-    free_slots = get_free_slots(fixed_events, schedule_date, start_from_now=start_from_now)
 
     schedule = []
     unscheduled_tasks = []
@@ -430,7 +518,11 @@ def generate_schedule(tasks, fixed_events, locations, schedule_date: str, start_
                         "remaining_duration_min": remaining_duration,
                     }
                 )
-    day_start = get_effective_day_start(schedule_date, start_from_now=start_from_now)
+    day_start = get_effective_day_start(
+        schedule_date,
+        start_from_now=start_from_now,
+        buffer_min=buffer_min,
+    )
     _, day_end = get_day_bounds(schedule_date)
 
     fixed_blocks = []
@@ -470,12 +562,90 @@ def generate_schedule(tasks, fixed_events, locations, schedule_date: str, start_
     }
 
 
-def rank_tasks_for_slot(tasks, schedule_date: str, slot_duration_min):
+def get_slot_context(slot, fixed_events, schedule, locations):
+    slot_start = parse_dt(slot["start_time"])
+    slot_end = parse_dt(slot["end_time"])
+
+    day_blocks = []
+
+    for event in fixed_events:
+        day_blocks.append(
+            {
+                "type": "fixed",
+                "start_time": event["start_time"],
+                "end_time": event["end_time"],
+                "location": event.get("location"),
+            }
+        )
+
+    for block in schedule:
+        day_blocks.append(
+            {
+                "type": block["type"],
+                "start_time": block["start_time"],
+                "end_time": block["end_time"],
+                "location": block.get("location"),
+                "assigned_location": block.get("assigned_location"),
+                "assigned_zone": block.get("assigned_zone"),
+            }
+        )
+
+    timeline = sorted(day_blocks, key=lambda block: parse_dt(block["start_time"]))
+    timeline = assign_locations_to_timeline(timeline, locations)
+
+    prev_zone = None
+    next_zone = None
+    prev_location = None
+    next_location = None
+
+    for block in timeline:
+        block_end = parse_dt(block["end_time"])
+        if block_end <= slot_start:
+            prev_zone = block.get("assigned_zone")
+            prev_location = block.get("assigned_location")
+
+    for block in timeline:
+        block_start = parse_dt(block["start_time"])
+        if block_start >= slot_end:
+            next_zone = block.get("assigned_zone")
+            next_location = block.get("assigned_location")
+            break
+
+    target_zone = choose_zone(prev_zone, next_zone)
+
+    return {
+        "prev_zone": prev_zone,
+        "next_zone": next_zone,
+        "prev_location": prev_location,
+        "next_location": next_location,
+        "target_zone": target_zone,
+    }
+
+
+def rank_tasks_for_slot(
+    tasks,
+    schedule_date: str,
+    slot_duration_min,
+    slot_context,
+    locations,
+):
     ranked = []
 
     for task in tasks:
-        score = compute_task_score(task, schedule_date, slot_duration_min)
-        breakdown = compute_task_score_breakdown(task, schedule_date, slot_duration_min)
+        score = compute_task_score(
+            task,
+            schedule_date,
+            slot_duration_min,
+            slot_context=slot_context,
+            locations=locations,
+        )
+        breakdown = compute_task_score_breakdown(
+            task,
+            schedule_date,
+            slot_duration_min,
+            slot_context=slot_context,
+            locations=locations,
+        )
 
         ranked.append(
             {
@@ -489,8 +659,20 @@ def rank_tasks_for_slot(tasks, schedule_date: str, slot_duration_min):
     return ranked
 
 
-def generate_score_based_schedule(tasks, fixed_events, locations, schedule_date: str, start_from_now: bool = False):
-    free_slots = get_free_slots(fixed_events, schedule_date, start_from_now=start_from_now)
+def generate_score_based_schedule(
+    tasks,
+    fixed_events,
+    locations,
+    schedule_date: str,
+    start_from_now: bool = False,
+    buffer_min: int = 0,
+):
+    free_slots = get_free_slots(
+        fixed_events,
+        schedule_date,
+        start_from_now=start_from_now,
+        buffer_min=buffer_min,
+    )
 
     available_tasks = [
         add_task_schedule_flags(task, schedule_date)
@@ -500,7 +682,11 @@ def generate_score_based_schedule(tasks, fixed_events, locations, schedule_date:
     remaining_tasks = [dict(task) for task in available_tasks]
     schedule = []
 
-    day_start = get_effective_day_start(schedule_date, start_from_now=start_from_now)
+    day_start = get_effective_day_start(
+        schedule_date,
+        start_from_now=start_from_now,
+        buffer_min=buffer_min,
+    )
     _, day_end = get_day_bounds(schedule_date)
     
 
@@ -510,13 +696,20 @@ def generate_score_based_schedule(tasks, fixed_events, locations, schedule_date:
         for slot in free_slots:
             slot_start = parse_dt(slot["start_time"])
             slot_end = parse_dt(slot["end_time"])
-            slot_duration = minutes_between(slot_start, slot_end)
             effective_slot_duration = get_effective_slot_duration(slot_start, slot_end)
 
             if effective_slot_duration <= 0:
                 continue
 
-            ranked_tasks = rank_tasks_for_slot(remaining_tasks, schedule_date, effective_slot_duration)
+            slot_context = get_slot_context(slot, fixed_events, schedule, locations)
+
+            ranked_tasks = rank_tasks_for_slot(
+                remaining_tasks,
+                schedule_date,
+                effective_slot_duration,
+                slot_context,
+                locations,
+            )
 
             chosen = None
             chosen_score = None
@@ -524,6 +717,7 @@ def generate_score_based_schedule(tasks, fixed_events, locations, schedule_date:
             chosen_task_end = None
             chosen_block_duration = None
             chosen_candidate_block = None
+            meal_guard_blocked = False
 
             for item in ranked_tasks:
                 task = item["task"]
@@ -564,13 +758,17 @@ def generate_score_based_schedule(tasks, fixed_events, locations, schedule_date:
                     "location": task.get("location"),
                     "score": item["score"],
                     "score_breakdown": item["score_breakdown"],
+                    "target_zone": slot_context.get("target_zone"),
                     "date_status": task["date_status"],
                     "is_overdue": task["is_overdue"],
+                    "slot_context": slot_context,
+                    "target_zone": slot_context.get("target_zone"),
                 }
 
                 trial_schedule = schedule + [candidate_block]
 
                 if not meal_guards_satisfied(schedule_date, fixed_events, trial_schedule):
+                    meal_guard_blocked = True
                     continue
 
                 chosen = task
@@ -582,6 +780,11 @@ def generate_score_based_schedule(tasks, fixed_events, locations, schedule_date:
                 break
 
             if chosen is None:
+                if meal_guard_blocked:
+                    current_meal_window = get_current_meal_window(schedule_date, slot_start)
+                    if current_meal_window is not None:
+                        slot["start_time"] = current_meal_window["end"].isoformat()
+                        progress_made = True
                 continue
 
 
